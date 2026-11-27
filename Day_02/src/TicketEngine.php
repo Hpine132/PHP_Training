@@ -33,8 +33,8 @@ class TicketEngine
         'keyword' => '',
         'priority' => '',
         'status' => '',
-        'sort_by' => 'created_at',
-        'sort_direction' => 'DESC',
+        'sort_by' => 'id',
+        'sort_direction' => 'ASC',
         'page' => 1,
         'limit' => 2,
     ];

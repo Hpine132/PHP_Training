@@ -73,4 +73,11 @@ return [
         'status' => 'OPEN',
         'created_at' => '2026-01-19 18:00:00',
     ],
+        [
+        'id' => 11,
+        'title' => 'Fix login validation',
+        'priority' => 'HIGH',
+        'status' => 'OPEN',
+        'created_at' => '2026-01-19 17:00:00',
+    ],
 ];

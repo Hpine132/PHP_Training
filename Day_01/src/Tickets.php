@@ -3,11 +3,11 @@
 declare(strict_types=1);
 
 $tickets = [
-['id'=>1, 'title'=>'Cannot login', 'priority'=>'HIGH', 'status'=>'OPEN', 'created_at'=>'2026-11-20 10:00:00'],
-['id'=>2, 'title'=>'Email notification error', 'priority'=>'MEDIUM', 'status'=>'IN_PROGRESS', 'created_at'=>'2026-11-21 09:00:00'],
-['id'=>3, 'title'=>'System performance issue', 'priority'=>'LOW', 'status'=>'RESOLVED', 'created_at'=>'2026-11-22 11:00:00'],
-['id'=>4, 'title'=>'System performance issue', 'priority'=>'LOW', 'status'=>'RESOLVED', 'created_at'=>'2026-11-22 10:50:00'],
-['id'=>5, 'title'=>'User authentication issue', 'priority'=>'HIGH', 'status'=>'CLOSED', 'created_at'=>'2026-11-23 08:00:00']
+    ['id' => 1, 'title' => 'Cannot login', 'priority' => 'HIGH', 'status' => 'OPEN', 'created_at' => '2026-11-20 10:00:00'],
+    ['id' => 2, 'title' => 'Email notification error', 'priority' => 'MEDIUM', 'status' => 'IN_PROGRESS', 'created_at' => '2026-11-21 09:00:00'],
+    ['id' => 3, 'title' => 'System performance issue', 'priority' => 'LOW', 'status' => 'RESOLVED', 'created_at' => '2026-11-22 11:00:00'],
+    ['id' => 4, 'title' => 'System performance issue', 'priority' => 'LOW', 'status' => 'RESOLVED', 'created_at' => '2026-11-22 10:50:00'],
+    ['id' => 5, 'title' => 'User authentication issue', 'priority' => 'HIGH', 'status' => 'CLOSED', 'created_at' => '2026-11-23 08:00:00']
 ];
 
 function printTicketList(array $tickets): void
@@ -58,7 +58,7 @@ function getTicketById(array $tickets, int $id): ?array
 function searchTicketByTitle(array $tickets, string $title): ?array
 {
     $title = trim($title);
-    if (empty($title)) {
+    if ($title === '') {
         return $tickets;
     }
 
@@ -81,7 +81,11 @@ function getIntInput(string $prompt): int
 {
     while (true) {
         echo $prompt;
-        $input = trim((string)fgets(STDIN));
+        $line = fgets(STDIN);
+        if($line === false) {
+            exit(0);
+        }
+        $input = trim($line);
         if (filter_var($input, FILTER_VALIDATE_INT) !== false) {
             return (int)$input;
         }
@@ -164,13 +168,11 @@ function isValidTickets(array $tickets): bool
     return true;
 }
 
-function countTicketByCondition(array $tickets, string $key, string $type): int {
+function countTicketByCondition(array $tickets, string $key, string $type): int
+{
     return count(array_filter($tickets, fn($ticket) => $ticket[$key] === strtoupper($type)));
 }
 
-function printTicketStatistics(array $tickets): void {
-
-}
 
 if (!isValidTickets($tickets)) {
     echo "Invalid ticket data!" . PHP_EOL;
@@ -188,7 +190,6 @@ while (true) {
     echo "7. Ticket statistics." . PHP_EOL;
     echo "0. Exit" . PHP_EOL;
     echo "==================================" . PHP_EOL;
-
     $choice = getIntInput("Enter choice: ");
 
     switch ($choice) {
@@ -246,7 +247,7 @@ while (true) {
             echo "Resolution Rate: " . calculateResolutionRate($tickets) . "%" . PHP_EOL;
             break;
         case 7:
-            if(empty($tickets)) {
+            if (empty($tickets)) {
                 echo "No tickets available." . PHP_EOL;
                 break;
             }

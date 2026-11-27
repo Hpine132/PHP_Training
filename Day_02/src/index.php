@@ -7,35 +7,62 @@ require_once __DIR__ . '/TicketEngine.php';
 $tickets = require __DIR__ . '/../TicketData.php';
 $engine = new TicketEngine();
 
-$queryString = "keyword=login&priority=HIGH&status=OPEN&sort_by=created_at&sort_direction=DESC&page=1&limit=20";
+function getStringInput(string $prompt): string
+{
+    echo $prompt;
+    $line = fgets(STDIN);
+    if ($line === false) {
+        exit(0);
+    }
 
-parse_str($queryString, $params);
+    return trim($line);
+}
 
+function getIntInput(string $prompt): int
+{
+    while (true) {
+        $input = getStringInput($prompt);
+        $filtered = filter_var($input, FILTER_VALIDATE_INT);
+        if ($filtered !== false) {
+            return $filtered;
+        }
+        echo "Please enter a valid integer!" . PHP_EOL;
+    }
+}
+
+function runSearch(TicketEngine $engine, array $tickets, array $params): void
+{
+    try {
+        $result = $engine->search($tickets, $params);
+        echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . PHP_EOL;
+    } catch (InvalidArgumentException $e) {
+        echo "Validation error: " . $e->getMessage() . PHP_EOL;
+    }
+}
 
 while (true) {
-    echo "========= TICKETS =========" . PHP_EOL;
-    echo "1. Search" . PHP_EOL;
-    echo "2. Filter" . PHP_EOL;
+    echo PHP_EOL;
+    echo "========= TICKET SEARCH ENGINE =========" . PHP_EOL;
+    echo "1. Search & Filter (enter raw query string)" . PHP_EOL;
+    echo "   Example: keyword=login&priority=HIGH&status=OPEN&sort_by=created_at&sort_direction=DESC&page=1&limit=20" . PHP_EOL;
     echo "0. Exit" . PHP_EOL;
-    echo "==================================" . PHP_EOL;
-    $choice = $engine->getIntInput("Enter choice: ");
+    echo "========================================" . PHP_EOL;
+
+    $choice = getIntInput("Enter choice: ");
 
     switch ($choice) {
         case 0:
             exit(0);
         case 1:
-            try {
-                $result = $engine->search($tickets, $params);
-                echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . PHP_EOL;
-            } catch (InvalidArgumentException $e) {
-                echo "Validation error: " . $e->getMessage() . PHP_EOL;
+            $queryString = getStringInput("Enter query string: ");
+            $params = [];
+            if ($queryString !== '') {
+                parse_str($queryString, $params);
             }
-            break;
-        case 2:
-
+            runSearch($engine, $tickets, $params);
             break;
         default:
-            echo "Input in range 0 - 2!" . PHP_EOL;
+            echo "Please choose between 0 and 1!" . PHP_EOL;
             break;
     }
 }

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-class TicketSearch
+class TicketEngine
 {
     private const ALLOWED_SORT_COLUMNS = [
         'id',
@@ -36,7 +36,7 @@ class TicketSearch
         'sort_by' => 'created_at',
         'sort_direction' => 'DESC',
         'page' => 1,
-        'limit' => 20,
+        'limit' => 2,
     ];
 
     private const MAX_LIMIT = 100;
@@ -46,6 +46,7 @@ class TicketSearch
         'MEDIUM' => 2,
         'HIGH' => 3,
     ];
+
 
     private function validatePositiveInt(mixed $value, int $default, string $field): array
     {
@@ -96,16 +97,34 @@ class TicketSearch
             );
         }
 
-        $sortBy = isset($rawParams['sort_by']) && trim((string) $rawParams['sort_by']) !== ''
-            ? strtolower(trim((string) $rawParams['sort_by']))
-            : self::DEFAULTS['sort_by'];
+        $rawSortBy = $rawParams['sort_by'] ?? null;
+        if (is_array($rawSortBy)) {
+            $sortBy = array_values(array_filter(
+                array_map(static fn(mixed $col): string => strtolower(trim((string) $col)), $rawSortBy),
+                static fn(string $col): bool => $col !== ''
+            ));
+        } else {
+            $sortByStr = trim((string) ($rawSortBy ?? ''));
+            $sortBy = $sortByStr !== ''
+                ? array_values(array_filter(
+                    array_map(static fn(string $col): string => strtolower(trim($col)), explode(',', $sortByStr)),
+                    static fn(string $col): bool => $col !== ''
+                ))
+                : [];
+        }
 
-        if (!in_array($sortBy, self::ALLOWED_SORT_COLUMNS, true)) {
-            $errors[] = sprintf(
-                'Invalid sort_by "%s". Allowed: %s.',
-                $sortBy,
-                implode(', ', self::ALLOWED_SORT_COLUMNS)
-            );
+        if ($sortBy === []) {
+            $sortBy = [self::DEFAULTS['sort_by']];
+        }
+
+        foreach ($sortBy as $column) {
+            if (!in_array($column, self::ALLOWED_SORT_COLUMNS, true)) {
+                $errors[] = sprintf(
+                    'Invalid sort_by "%s". Allowed: %s.',
+                    $column,
+                    implode(', ', self::ALLOWED_SORT_COLUMNS)
+                );
+            }
         }
 
         $sortDirection = isset($rawParams['sort_direction']) && trim((string) $rawParams['sort_direction']) !== ''
@@ -141,7 +160,7 @@ class TicketSearch
         return [
             'keyword' => $keyword,
             'priority' => $priority,
-            'status' => $status,    
+            'status' => $status,
             'sort_by' => $sortBy,
             'sort_direction' => $sortDirection,
             'page' => $page,
@@ -162,14 +181,11 @@ class TicketSearch
         $pagedData = array_slice($sorted, $offset, $params['limit']);
 
         return [
-            'data' => $pagedData,
-            'meta' => [
-                'total' => $total,
-                'page' => $params['page'],
-                'limit' => $params['limit'],
-                'total_pages' => $totalPages,
-            ],
-            'filters' => $params,
+            'items' => $pagedData,
+            'total' => $total,
+            'page' => $params['page'],
+            'limit' => $params['limit'],
+            'total_pages' => $totalPages,
         ];
     }
 
@@ -195,28 +211,36 @@ class TicketSearch
         }));
     }
 
-    private function sort(array $tickets, string $sortBy, string $sortDirection): array
+    private function sort(array $tickets, array $sortBy, string $sortDirection): array
     {
-        $multiplier = $sortDirection === 'ASC' ? 1 : -1;
+        $multiplier = ($sortDirection === 'ASC') ? 1 : -1;
 
-        usort($tickets, static function (array $a, array $b) use ($sortBy, $multiplier): int {
-            $valA = $a[$sortBy] ?? '';
-            $valB = $b[$sortBy] ?? '';
+        usort(
+            $tickets,
+            fn(array $a, array $b): int => $this->compareTickets($a, $b, $sortBy, $multiplier)
+        );
 
-            $comparison = match ($sortBy) {
+        return $tickets;
+    }
+
+    private function compareTickets(array $a, array $b, array $sortBy, int $multiplier): int
+    {
+        foreach ($sortBy as $column) {
+            $valA = $a[$column] ?? '';
+            $valB = $b[$column] ?? '';
+
+            $comparison = match ($column) {
                 'id' => (int) $valA <=> (int) $valB,
                 'priority' => (self::PRIORITY_WEIGHT[(string) $valA] ?? 0) <=> (self::PRIORITY_WEIGHT[(string) $valB] ?? 0),
                 'title' => strcasecmp((string) $valA, (string) $valB),
                 default => strcmp((string) $valA, (string) $valB),
             };
 
-            if ($comparison === 0) {
-                return ((int) ($a['id'] ?? 0) <=> (int) ($b['id'] ?? 0)) * $multiplier;
+            if ($comparison !== 0) {
+                return $comparison * $multiplier;
             }
+        }
 
-            return $comparison * $multiplier;
-        });
-
-        return $tickets;
+        return ((int) ($a['id'] ?? 0) <=> (int) ($b['id'] ?? 0)) * $multiplier;
     }
 }

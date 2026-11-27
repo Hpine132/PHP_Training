@@ -1,4 +1,13 @@
-&sort_by=created_at&sort_direction=ASC&page=1&limit=2';
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/TicketSearch.php';
+
+$tickets = require __DIR__ . '/../TicketData.php';
+$engine = new TicketSearch();
+
+$queryString = "keyword=login&priority=HIGH&status=OPEN&sort_by=created_at&sort_direction=DESC&page=1&limit=20";
 
 parse_str($queryString, $params);
 try {

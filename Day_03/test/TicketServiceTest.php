@@ -10,6 +10,7 @@ use App\Exceptions\InvalidAssigneeException;
 use App\Exceptions\InvalidTicketDataException;
 use App\Exceptions\InvalidTicketStatusTransitionException;
 use App\Interfaces\NotificationServiceInterface;
+use App\Models\Department;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Repositories\InMemoryTicketRepository;
@@ -252,6 +253,54 @@ runTest('12. Construct Ticket with missing arguments throws ArgumentCountError',
     assertThrows(
         ArgumentCountError::class,
         fn() => new Ticket('T12', 'Only title')
+    );
+});
+
+// 13. User có departmentId và viết Comment cho Ticket
+runTest('13. User with Department can add Comment to Ticket', function (): void {
+    [$service, $repo] = makeService();
+    $dept = new Department('D1', 'Engineering');
+    $user = new User('U1', 'Alice', $dept->getId());
+
+    assertSame('D1', $user->getDepartmentId());
+
+    $ticket = $service->createTicket('T13', 'API error', '500 on login', Priority::HIGH, $user);
+    $comment = $service->addComment($ticket, $user, 'C1', 'Investigating the issue');
+
+    $saved = $repo->findById('T13');
+    assertSame(1, count($saved?->getComments() ?? []));
+    assertSame('C1', $comment->getId());
+    assertSame('U1', $comment->getAuthorId());
+    assertSame('T13', $comment->getTicketId());
+
+    assertThrows(
+        InvalidTicketDataException::class,
+        fn() => $service->addComment($ticket, $user, 'C2', '   ')
+    );
+});
+
+// 14. Một ticket có nhiều comment từ nhiều user khác nhau (và chặn comment sai ticketId)
+runTest('14. Ticket supports multiple comments from different users and rejects wrong ticketId', function (): void {
+    [$service, $repo] = makeService();
+    $user1 = new User('U1', 'Alice', 'D1');
+    $user2 = new User('U2', 'Bob', 'D2');
+    $user3 = new User('U3', 'Charlie', 'D3');
+
+    $ticket = $service->createTicket('T14', 'Payment bug', 'Timeout on checkout', Priority::HIGH, $user1);
+
+    $service->addComment($ticket, $user1, 'C1', 'Created ticket');
+    $service->addComment($ticket, $user2, 'C2', 'Checking logs');
+    $service->addComment($ticket, $user3, 'C3', 'Confirmed root cause');
+
+    $comments = $repo->findById('T14')?->getComments() ?? [];
+    assertSame(3, count($comments));
+    assertSame('U1', $comments[0]->getAuthorId());
+    assertSame('U2', $comments[1]->getAuthorId());
+    assertSame('U3', $comments[2]->getAuthorId());
+
+    assertThrows(
+        InvalidTicketDataException::class,
+        fn() => $ticket->addComment(new \App\Models\Comment('C4', 'Wrong ticket', 'U3', 'T999'))
     );
 });
 

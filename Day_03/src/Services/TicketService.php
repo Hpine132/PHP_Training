@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Interfaces\NotificationServiceInterface;
 use App\Interfaces\TicketRepositoryInterface;
+use App\Models\Comment;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Enums\Priority;
@@ -46,5 +47,14 @@ final class TicketService
         $ticket->changeStatus($status);
         $this->ticketRepository->save($ticket);
         $this->notificationService->notifyStatusChanged($ticket, $oldStatus, $status);
+    }
+
+    public function addComment(Ticket $ticket, User $author, string $commentId, string $content): Comment
+    {
+        $comment = new Comment($commentId, $content, $author->getId(), $ticket->getId());
+        $ticket->addComment($comment);
+        $this->ticketRepository->save($ticket);
+
+        return $comment;
     }
 }

@@ -41,13 +41,18 @@ classDiagram
     TicketService --> NotificationServiceInterface
     TicketService ..> Ticket
     TicketService ..> User
+    TicketService ..> Comment
 
     InMemoryTicketRepository ..|> TicketRepositoryInterface
     ConsoleNotificationService ..|> NotificationServiceInterface
 
     Ticket --> Status
     Ticket --> Priority
+    Ticket --> Comment
     Ticket ..> ExceptionManagement
+
+    User ..> Department
+    Comment ..> ExceptionManagement
 
     InvalidTicketStatusTransitionException --|> ExceptionManagement
     InvalidAssigneeException --|> ExceptionManagement

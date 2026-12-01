@@ -26,6 +26,7 @@ final class Ticket
     private Priority $priority;
     private string $creatorId;
     private string $assignedId;
+    private array $comments = [];
 
     public function __construct(string $id, string $title, string $description, Status $status, Priority $priority, string $creatorId, string $assignedId)
     {
@@ -107,5 +108,19 @@ final class Ticket
         }
 
         $this->assignedId = $assignee->getId();
+    }
+
+    public function addComment(Comment $comment): void
+    {
+        if ($comment->getTicketId() !== $this->id) {
+            throw new InvalidTicketDataException('Comment does not belong to this ticket.');
+        }
+
+        $this->comments[] = $comment;
+    }
+
+    public function getComments(): array
+    {
+        return $this->comments;
     }
 }

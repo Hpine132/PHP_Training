@@ -1,5 +1,14 @@
 USE Helpdesk;
 
+-- Xóa sạch dữ liệu cũ để có thể chạy lại file seed nhiều lần không bị lỗi trùng ID
+SET FOREIGN_KEY_CHECKS = 0;
+TRUNCATE TABLE ticket_histories;
+TRUNCATE TABLE comments;
+TRUNCATE TABLE tickets;
+TRUNCATE TABLE users;
+TRUNCATE TABLE departments;
+SET FOREIGN_KEY_CHECKS = 1;
+
 -- =========================================================
 -- 1. SEED DEPARTMENTS (6 phòng ban)
 -- =========================================================
@@ -205,11 +214,12 @@ INSERT INTO comments (id, ticket_id, user_id, content, created_at) VALUES
 
 -- =========================================================
 -- 5. SEED TICKET_HISTORIES
---    Thể hiện đầy đủ: assign ban đầu, assign sang người khác,
---    đổi trạng thái (sau khi comment), và close ticket
+--    Đầy đủ lịch sử cho tất cả 42 ticket đã xử lý/đang xử lý:
+--    assign ban đầu, assign sang người khác, đổi trạng thái
+--    (sau khi comment), và close ticket
 -- =========================================================
 INSERT INTO ticket_histories (ticket_id, changed_by, field_name, old_value, new_value, changed_at) VALUES
--- Ticket 1: Giao cho user 4 -> comment -> đổi in_progress -> assign sang user 5 -> comment -> resolved -> comment -> closed
+-- Ticket 1: Giao cho user 4 -> comment -> in_progress -> assign sang user 5 -> comment -> resolved -> comment -> closed
 (1, 1, 'assignee_id', NULL, '4', '2026-11-01 08:35:00'),
 (1, 4, 'status', 'open', 'in_progress', '2026-11-01 08:42:00'),
 (1, 4, 'assignee_id', '4', '5', '2026-11-01 10:10:00'),
@@ -222,13 +232,13 @@ INSERT INTO ticket_histories (ticket_id, changed_by, field_name, old_value, new_
 (2, 2, 'status', 'in_progress', 'resolved', '2026-11-01 10:30:00'),
 (2, 7, 'status', 'resolved', 'closed', '2026-11-01 11:30:00'),
 
--- Ticket 3: Ban đầu assign cho user 1 -> comment -> reassign sang user 3 -> in_progress -> comment -> resolved
+-- Ticket 3: Ban đầu assign cho user 1 -> in_progress -> comment -> reassign sang user 3 -> comment -> resolved
 (3, 1, 'assignee_id', NULL, '1', '2026-11-02 08:50:00'),
 (3, 1, 'status', 'open', 'in_progress', '2026-11-02 08:55:00'),
 (3, 1, 'assignee_id', '1', '3', '2026-11-02 09:22:00'),
 (3, 3, 'status', 'in_progress', 'resolved', '2026-11-02 15:20:00'),
 
--- Ticket 4: Assign -> in_progress -> comment -> resolved -> closed
+-- Ticket 4: Assign -> comment -> in_progress -> comment -> resolved -> closed
 (4, 13, 'assignee_id', NULL, '13', '2026-11-02 10:30:00'),
 (4, 13, 'status', 'open', 'in_progress', '2026-11-02 11:05:00'),
 (4, 13, 'status', 'in_progress', 'resolved', '2026-11-03 08:55:00'),
@@ -249,11 +259,15 @@ INSERT INTO ticket_histories (ticket_id, changed_by, field_name, old_value, new_
 (7, 4, 'status', 'open', 'in_progress', '2026-11-04 09:05:00'),
 (7, 4, 'status', 'in_progress', 'resolved', '2026-11-04 14:40:00'),
 
--- Ticket 8: Đổi từ user 7 sang user 8 rồi close
+-- Ticket 8: Đổi từ user 7 sang user 8 -> comment -> closed
 (8, 7, 'assignee_id', NULL, '7', '2026-11-04 11:10:00'),
 (8, 7, 'assignee_id', '7', '8', '2026-11-04 14:00:00'),
 (8, 8, 'status', 'open', 'in_progress', '2026-11-04 14:05:00'),
 (8, 8, 'status', 'in_progress', 'closed', '2026-11-05 10:00:00'),
+
+-- Ticket 9: Assign user 10 -> comment -> in_progress
+(9, 10, 'assignee_id', NULL, '10', '2026-11-05 09:15:00'),
+(9, 10, 'status', 'open', 'in_progress', '2026-11-05 14:00:00'),
 
 -- Ticket 11: comment -> resolved -> comment -> closed
 (11, 6, 'assignee_id', NULL, '6', '2026-11-06 08:40:00'),
@@ -261,13 +275,49 @@ INSERT INTO ticket_histories (ticket_id, changed_by, field_name, old_value, new_
 (11, 6, 'status', 'in_progress', 'resolved', '2026-11-06 11:15:00'),
 (11, 16, 'status', 'resolved', 'closed', '2026-11-06 11:45:00'),
 
+-- Ticket 12: Assign user 15 -> comment -> in_progress
+(12, 15, 'assignee_id', NULL, '15', '2026-11-06 10:15:00'),
+(12, 15, 'status', 'open', 'in_progress', '2026-11-07 09:30:00'),
+
+-- Ticket 13: Assign user 14 -> in_progress -> comment -> resolved -> closed
+(13, 14, 'assignee_id', NULL, '14', '2026-11-07 08:30:00'),
+(13, 14, 'status', 'open', 'in_progress', '2026-11-07 08:35:00'),
+(13, 14, 'status', 'in_progress', 'resolved', '2026-11-07 13:25:00'),
+(13, 1, 'status', 'resolved', 'closed', '2026-11-07 13:30:00'),
+
+-- Ticket 14: Assign user 2 -> in_progress -> comment -> resolved
+(14, 2, 'assignee_id', NULL, '2', '2026-11-07 14:15:00'),
+(14, 2, 'status', 'open', 'in_progress', '2026-11-07 14:20:00'),
+(14, 2, 'status', 'in_progress', 'resolved', '2026-11-08 09:45:00'),
+
+-- Ticket 15: Assign user 7 -> in_progress -> resolved -> closed
+(15, 7, 'assignee_id', NULL, '7', '2026-11-08 09:30:00'),
+(15, 7, 'status', 'open', 'in_progress', '2026-11-08 09:35:00'),
+(15, 7, 'status', 'in_progress', 'resolved', '2026-11-09 10:30:00'),
+(15, 3, 'status', 'resolved', 'closed', '2026-11-09 11:00:00'),
+
 -- Ticket 16: Mở khóa GitLab -> comment -> resolved -> comment -> closed
 (16, 5, 'assignee_id', NULL, '5', '2026-11-08 13:50:00'),
 (16, 5, 'status', 'open', 'in_progress', '2026-11-08 13:52:00'),
 (16, 5, 'status', 'in_progress', 'resolved', '2026-11-08 14:08:00'),
 (16, 17, 'status', 'resolved', 'closed', '2026-11-08 14:15:00'),
 
--- Ticket 21: Đổi priority + assign sang người khác
+-- Ticket 18: Assign user 11 -> in_progress -> comment -> resolved
+(18, 11, 'assignee_id', NULL, '11', '2026-11-09 10:45:00'),
+(18, 11, 'status', 'open', 'in_progress', '2026-11-09 10:50:00'),
+(18, 11, 'status', 'in_progress', 'resolved', '2026-11-09 16:20:00'),
+
+-- Ticket 19: Assign user 17 -> in_progress
+(19, 17, 'assignee_id', NULL, '17', '2026-11-10 09:20:00'),
+(19, 17, 'status', 'open', 'in_progress', '2026-11-11 10:00:00'),
+
+-- Ticket 20: Assign user 13 -> in_progress -> resolved -> closed
+(20, 13, 'assignee_id', NULL, '13', '2026-11-10 11:30:00'),
+(20, 13, 'status', 'open', 'in_progress', '2026-11-10 11:35:00'),
+(20, 13, 'status', 'in_progress', 'resolved', '2026-11-10 14:30:00'),
+(20, 4, 'status', 'resolved', 'closed', '2026-11-10 15:00:00'),
+
+-- Ticket 21: Đổi priority + assign sang người khác -> comment -> in_progress
 (21, 1, 'assignee_id', NULL, '2', '2026-11-11 08:50:00'),
 (21, 2, 'assignee_id', '2', '3', '2026-11-11 10:00:00'),
 (21, 3, 'priority', 'LOW', 'MEDIUM', '2026-11-11 10:05:00'),
@@ -279,30 +329,115 @@ INSERT INTO ticket_histories (ticket_id, changed_by, field_name, old_value, new_
 (22, 4, 'status', 'in_progress', 'resolved', '2026-11-11 15:05:00'),
 (22, 1, 'status', 'resolved', 'closed', '2026-11-11 17:30:00'),
 
+-- Ticket 23: Assign user 9 -> in_progress -> comment -> resolved
+(23, 9, 'assignee_id', NULL, '9', '2026-11-12 09:30:00'),
+(23, 9, 'status', 'open', 'in_progress', '2026-11-12 09:35:00'),
+(23, 9, 'status', 'in_progress', 'resolved', '2026-11-12 14:50:00'),
+
 -- Ticket 25: comment -> resolved -> comment -> closed
 (25, 15, 'assignee_id', NULL, '15', '2026-11-13 08:15:00'),
 (25, 15, 'status', 'open', 'in_progress', '2026-11-13 08:20:00'),
 (25, 15, 'status', 'in_progress', 'resolved', '2026-11-13 10:35:00'),
 (25, 11, 'status', 'resolved', 'closed', '2026-11-13 11:20:00'),
 
--- Ticket 36: Reassign từ user 17 sang user 16 -> resolved -> closed
+-- Ticket 26: Assign user 14 -> in_progress -> resolved -> closed
+(26, 14, 'assignee_id', NULL, '14', '2026-11-13 15:15:00'),
+(26, 14, 'status', 'open', 'in_progress', '2026-11-13 15:20:00'),
+(26, 14, 'status', 'in_progress', 'resolved', '2026-11-14 09:00:00'),
+(26, 7, 'status', 'resolved', 'closed', '2026-11-14 09:30:00'),
+
+-- Ticket 27: Assign user 6 -> comment -> in_progress
+(27, 6, 'assignee_id', NULL, '6', '2026-11-14 09:45:00'),
+(27, 6, 'status', 'open', 'in_progress', '2026-11-14 14:00:00'),
+
+-- Ticket 28: Assign user 12 -> in_progress -> resolved -> closed
+(28, 12, 'assignee_id', NULL, '12', '2026-11-14 11:15:00'),
+(28, 12, 'status', 'open', 'in_progress', '2026-11-14 11:20:00'),
+(28, 12, 'status', 'in_progress', 'resolved', '2026-11-15 09:45:00'),
+(28, 14, 'status', 'resolved', 'closed', '2026-11-15 10:15:00'),
+
+-- Ticket 29: Assign user 1 -> in_progress -> resolved -> closed
+(29, 1, 'assignee_id', NULL, '1', '2026-11-15 08:50:00'),
+(29, 1, 'status', 'open', 'in_progress', '2026-11-15 08:55:00'),
+(29, 1, 'status', 'in_progress', 'resolved', '2026-11-15 09:40:00'),
+(29, 9, 'status', 'resolved', 'closed', '2026-11-15 10:00:00'),
+
+-- Ticket 31: Assign user 5 -> in_progress -> comment -> resolved
+(31, 5, 'assignee_id', NULL, '5', '2026-11-16 09:15:00'),
+(31, 5, 'status', 'open', 'in_progress', '2026-11-16 09:20:00'),
+(31, 5, 'status', 'in_progress', 'resolved', '2026-11-16 16:40:00'),
+
+-- Ticket 32: Assign user 8 -> in_progress
+(32, 8, 'assignee_id', NULL, '8', '2026-11-16 10:45:00'),
+(32, 8, 'status', 'open', 'in_progress', '2026-11-17 09:00:00'),
+
+-- Ticket 33: Assign user 2 -> in_progress -> comment -> resolved -> closed
+(33, 2, 'assignee_id', NULL, '2', '2026-11-17 08:40:00'),
+(33, 2, 'status', 'open', 'in_progress', '2026-11-17 08:45:00'),
+(33, 2, 'status', 'in_progress', 'resolved', '2026-11-17 11:08:00'),
+(33, 13, 'status', 'resolved', 'closed', '2026-11-17 11:10:00'),
+
+-- Ticket 35: Assign user 10 -> in_progress -> comment -> resolved
+(35, 10, 'assignee_id', NULL, '10', '2026-11-18 09:20:00'),
+(35, 10, 'status', 'open', 'in_progress', '2026-11-18 09:25:00'),
+(35, 10, 'status', 'in_progress', 'resolved', '2026-11-18 15:45:00'),
+
+-- Ticket 36: Reassign từ user 17 sang user 16 -> comment -> resolved -> closed
 (36, 17, 'assignee_id', NULL, '17', '2026-11-18 11:10:00'),
 (36, 17, 'assignee_id', '17', '16', '2026-11-18 14:00:00'),
 (36, 16, 'status', 'open', 'in_progress', '2026-11-18 14:05:00'),
 (36, 16, 'status', 'in_progress', 'resolved', '2026-11-19 10:25:00'),
 (36, 7, 'status', 'resolved', 'closed', '2026-11-19 10:30:00'),
 
+-- Ticket 37: Assign user 3 -> comment -> in_progress
+(37, 3, 'assignee_id', NULL, '3', '2026-11-19 09:00:00'),
+(37, 3, 'status', 'open', 'in_progress', '2026-11-19 13:20:00'),
+
 -- Ticket 38: Bảo mật khẩn cấp -> comment -> closed
 (38, 4, 'assignee_id', NULL, '4', '2026-11-19 14:05:00'),
 (38, 4, 'status', 'open', 'in_progress', '2026-11-19 14:06:00'),
 (38, 4, 'status', 'in_progress', 'closed', '2026-11-19 16:00:00'),
 
--- Ticket 45: Close ticket
+-- Ticket 40: Assign user 13 -> in_progress
+(40, 13, 'assignee_id', NULL, '13', '2026-11-20 11:00:00'),
+(40, 13, 'status', 'open', 'in_progress', '2026-11-21 08:30:00'),
+
+-- Ticket 41: Assign user 1 -> in_progress -> comment -> resolved -> closed
+(41, 1, 'assignee_id', NULL, '1', '2026-11-21 09:15:00'),
+(41, 1, 'status', 'open', 'in_progress', '2026-11-21 09:20:00'),
+(41, 1, 'status', 'in_progress', 'resolved', '2026-11-21 14:18:00'),
+(41, 8, 'status', 'resolved', 'closed', '2026-11-21 14:20:00'),
+
+-- Ticket 42: Assign user 11 -> in_progress -> comment -> resolved
+(42, 11, 'assignee_id', NULL, '11', '2026-11-21 11:45:00'),
+(42, 11, 'status', 'open', 'in_progress', '2026-11-21 11:50:00'),
+(42, 11, 'status', 'in_progress', 'resolved', '2026-11-22 10:00:00'),
+
+-- Ticket 43: Assign user 17 -> in_progress
+(43, 17, 'assignee_id', NULL, '17', '2026-11-22 09:00:00'),
+(43, 17, 'status', 'open', 'in_progress', '2026-11-23 09:15:00'),
+
+-- Ticket 45: comment -> closed
 (45, 2, 'assignee_id', NULL, '2', '2026-11-23 14:00:00'),
 (45, 2, 'status', 'open', 'in_progress', '2026-11-23 14:05:00'),
 (45, 2, 'status', 'in_progress', 'closed', '2026-11-24 09:40:00'),
 
+-- Ticket 46: Assign user 9 -> in_progress -> resolved -> closed
+(46, 9, 'assignee_id', NULL, '9', '2026-11-24 10:15:00'),
+(46, 9, 'status', 'open', 'in_progress', '2026-11-24 10:20:00'),
+(46, 9, 'status', 'in_progress', 'resolved', '2026-11-24 15:00:00'),
+(46, 4, 'status', 'resolved', 'closed', '2026-11-24 15:30:00'),
+
+-- Ticket 47: Assign user 14 -> in_progress -> comment -> resolved
+(47, 14, 'assignee_id', NULL, '14', '2026-11-25 08:45:00'),
+(47, 14, 'status', 'open', 'in_progress', '2026-11-25 08:50:00'),
+(47, 14, 'status', 'in_progress', 'resolved', '2026-11-25 11:45:00'),
+
 -- Ticket 49: comment -> closed
 (49, 5, 'assignee_id', NULL, '5', '2026-11-26 09:10:00'),
 (49, 5, 'status', 'open', 'in_progress', '2026-11-26 09:15:00'),
-(49, 5, 'status', 'in_progress', 'closed', '2026-11-26 16:00:00');
+(49, 5, 'status', 'in_progress', 'closed', '2026-11-26 16:00:00'),
+
+-- Ticket 50: Assign user 3 -> comment -> in_progress
+(50, 3, 'assignee_id', NULL, '3', '2026-11-27 09:00:00'),
+(50, 3, 'status', 'open', 'in_progress', '2026-11-27 11:30:00');

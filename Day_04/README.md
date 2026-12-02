@@ -79,3 +79,11 @@ LIMIT 20;
 | Sắp xếp (`ORDER BY`) | `Using filesort` (tốn CPU/RAM) | Không cần sort (đã xếp sẵn trong B+Tree) |
 | Độ phức tạp | $O(n + k \log k)$ | $O(\log n + 20)$ |
 | `EXPLAIN type` | `ALL` (Full Table Scan) | `ref` |
+
+---
+
+## 4. Ghi chú AI hỗ trợ & Cách kiểm chứng
+
+- **Rà soát Schema & Query:** Kiểm tra khóa ngoại (`ON DELETE RESTRICT / SET NULL / CASCADE`), gợi ý thêm `UNIQUE`, kiểm tra tránh nhân bản bản ghi khi `JOIN`, và kiểm tra kết quả 4 câu truy vấn trong `Helpdesk_Query.sql` (log kết quả vào `Result.md`).
+- **Phân tích & Đề xuất Index:** Đề xuất composite index tối ưu cho truy vấn danh sách/lọc/thống kê, giải thích cơ chế B+Tree, Leftmost Prefix, Covering Index và so sánh khi có vs không có Index.
+- **Mô phỏng Transaction:** Tạo `transaction_demo.sql` minh họa cập nhật `tickets` + ghi `ticket_histories` trong cùng transaction (`COMMIT`) và tình huống lỗi khóa ngoại dẫn đến `ROLLBACK`.

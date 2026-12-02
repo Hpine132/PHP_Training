@@ -1,7 +1,7 @@
 USE Helpdesk;
 
 -- List all tickets with requester assignee and department names
-SELECT t.id, req.full_name AS requester, ass.full_name AS assignee, 
+SELECT t.id, req.full_name AS requester, d.name AS department, ass.full_name AS assignee, 
 t.title, t.status, t.priority, t.created_at, t.updated_at
 FROM tickets t
 inner join departments d on t.department_id = d.id

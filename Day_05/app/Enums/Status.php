@@ -6,10 +6,10 @@ namespace App\Enums;
 
 enum Status: string
 {
-    case OPEN = 'OPEN';
-    case IN_PROGRESS = 'IN_PROGRESS';
-    case RESOLVED = 'RESOLVED';
-    case CLOSED = 'CLOSED';
+    case OPEN = 'open';
+    case IN_PROGRESS = 'in_progress';
+    case RESOLVED = 'resolved';
+    case CLOSED = 'closed';
 
     public function label(): string
     {

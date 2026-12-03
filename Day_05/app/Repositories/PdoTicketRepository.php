@@ -245,30 +245,26 @@ class PdoTicketRepository implements TicketRepositoryInterface
         }
     }
 
-    /**
-     * @param array<string, mixed> $row
-     */
     private function hydrate(array $row): Ticket
     {
         $ticket = Ticket::fromArray($row);
 
         $department = new Department(
-            (int) $row['department_id'],
-            (string) $row['department_name'],
-            isset($row['department_description']) ? (string) $row['department_description'] : null
+            (string) $row['department_id'],
+            (string) $row['department_name']
         );
 
         $creator = new User(
-            (int) $row['requester_id'],
+            (string) $row['requester_id'],
             (string) $row['requester_name'],
-            isset($row['requester_department_id']) ? (int) $row['requester_department_id'] : null
+            isset($row['requester_department_id']) ? (string) $row['requester_department_id'] : ''
         );
 
         $assignee = isset($row['assignee_id'])
             ? new User(
-                (int) $row['assignee_id'],
+                (string) $row['assignee_id'],
                 (string) $row['assignee_name'],
-                isset($row['assignee_department_id']) ? (int) $row['assignee_department_id'] : null
+                isset($row['assignee_department_id']) ? (string) $row['assignee_department_id'] : ''
             )
             : null;
 

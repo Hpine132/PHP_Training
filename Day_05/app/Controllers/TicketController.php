@@ -13,10 +13,7 @@ class TicketController
 
     public function index(array $query): array
     {
-        $limit = isset($query['limit']) ? (int) $query['limit'] : 20;
-        $offset = isset($query['offset']) ? (int) $query['offset'] : 0;
-
-        $tickets = $this->service->listTickets($query, $limit, $offset);
+        $tickets = $this->service->listTickets($query);
 
         return [
             'status' => 200,

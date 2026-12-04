@@ -59,14 +59,21 @@ class TicketService
         return $ticket;
     }
 
-    public function listTickets(array $filters = [], int $limit = 20, int $offset = 0): array
+    public function listTickets(array $filters = [], mixed $limit = null, mixed $offset = null): array
     {
         $cleanFilters = $this->validator->validateFilters($filters);
 
-        $limit = max(1, min(100, $limit));
-        $offset = max(0, $offset);
+        $paginationInput = $filters;
+        if ($limit !== null) {
+            $paginationInput['limit'] = $limit;
+        }
+        if ($offset !== null) {
+            $paginationInput['offset'] = $offset;
+        }
 
-        return $this->tickets->findAll($cleanFilters, $limit, $offset);
+        $pagination = $this->validator->validatePagination($paginationInput);
+
+        return $this->tickets->findAll($cleanFilters, $pagination['limit'], $pagination['offset']);
     }
 
     public function transitionStatus(int $ticketId, string $newStatus, int $changedBy): Ticket

@@ -95,6 +95,32 @@ final class TicketValidator
         return $clean;
     }
 
+    public function validatePagination(array $query, int $defaultLimit = 20, int $defaultOffset = 0): array
+    {
+        $limit = $defaultLimit;
+        if ($this->hasValue($query, 'limit')) {
+            $parsedLimit = filter_var($query['limit'], FILTER_VALIDATE_INT);
+            if ($parsedLimit === false || $parsedLimit < 1 || $parsedLimit > 100) {
+                throw new InvalidTicketDataException('Invalid limit. Must be an integer between 1 and 100.');
+            }
+            $limit = $parsedLimit;
+        }
+
+        $offset = $defaultOffset;
+        if ($this->hasValue($query, 'offset')) {
+            $parsedOffset = filter_var($query['offset'], FILTER_VALIDATE_INT);
+            if ($parsedOffset === false || $parsedOffset < 0) {
+                throw new InvalidTicketDataException('Invalid offset. Must be an integer greater than or equal to 0.');
+            }
+            $offset = $parsedOffset;
+        }
+
+        return [
+            'limit' => $limit,
+            'offset' => $offset,
+        ];
+    }
+
     public function requirePositiveInt(mixed $value, string $field): int
     {
         $int = filter_var($value, FILTER_VALIDATE_INT);

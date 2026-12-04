@@ -61,6 +61,7 @@ try {
 } catch (TicketNotFoundException $e) {
     $sendJson(404, ['error' => $e->getMessage()]);
 } catch (DatabaseException $e) {
+    error_log((string) $e);
     $sendJson(500, ['error' => $e->getMessage()]);
 } catch (Throwable $e) {
     error_log((string) $e);

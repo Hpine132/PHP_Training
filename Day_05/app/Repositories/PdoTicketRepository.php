@@ -6,6 +6,8 @@ namespace App\Repositories;
 
 use App\Enums\Status;
 use App\Exceptions\DatabaseException;
+use App\Exceptions\InvalidTicketStatusTransitionException;
+use App\Exceptions\TicketNotFoundException;
 use App\Models\Department;
 use App\Models\Ticket;
 use App\Models\User;
@@ -160,10 +162,25 @@ class PdoTicketRepository implements TicketRepositoryInterface
         try {
             $this->pdo->beginTransaction();
 
-            $updateStmt = $this->pdo->prepare('UPDATE tickets SET status = :status WHERE id = :id');
+            $updateStmt = $this->pdo->prepare(
+                'UPDATE tickets SET status = :status WHERE id = :id AND status = :old_status'
+            );
             $updateStmt->bindValue(':status', $newStatus->value, PDO::PARAM_STR);
             $updateStmt->bindValue(':id', $ticketId, PDO::PARAM_INT);
+            $updateStmt->bindValue(':old_status', $oldStatus->value, PDO::PARAM_STR);
             $updateStmt->execute();
+
+            if ($updateStmt->rowCount() === 0) {
+                // Status đã bị request khác thay đổi (hoặc ticket đã bị xóa) -> hủy transaction
+                $this->pdo->rollBack();
+
+                $current = $this->findById($ticketId);
+                if ($current === null) {
+                    throw TicketNotFoundException::withId($ticketId);
+                }
+
+                throw InvalidTicketStatusTransitionException::create($current->getStatus(), $newStatus);
+            }
 
             $historyStmt = $this->pdo->prepare('
                 INSERT INTO ticket_histories (ticket_id, changed_by, field_name, old_value, new_value)

@@ -171,6 +171,40 @@ class TicketValidationTest extends TestCase
             ->assertJsonPath('success', false);
     }
 
+    public function test_validation_error_returns_consistent_json_envelope(): void
+    {
+        $response = $this->postJson('/api/tickets', [
+            'title'  => 'Envelope test',
+            'status' => 'invalid_status',
+        ]);
+
+        $response->assertUnprocessable()
+            ->assertExactJson([
+                'success' => false,
+                'message' => 'The selected status is invalid. Allowed values: open, in_progress, resolved, closed.',
+                'data'    => null,
+                'errors'  => [
+                    'status' => [
+                        'The selected status is invalid. Allowed values: open, in_progress, resolved, closed.',
+                    ],
+                ],
+            ]);
+    }
+
+    #[DataProvider('invalidRouteIdProvider')]
+    public function test_invalid_route_id_returns_consistent_404_instead_of_500(string $rawId): void
+    {
+        foreach (['GET', 'PUT', 'DELETE'] as $method) {
+            $response = $this->json($method, "/api/tickets/{$rawId}", [
+                'status' => 'in_progress',
+            ]);
+
+            $response->assertNotFound()
+                ->assertJsonPath('success', false)
+                ->assertJsonPath('data', null);
+        }
+    }
+
     public function test_update_returns_404_when_ticket_not_found(): void
     {
         $response = $this->putJson('/api/tickets/99999', [
@@ -252,6 +286,20 @@ class TicketValidationTest extends TestCase
             'closed -> open'          => ['closed', 'open'],
             'closed -> in_progress'   => ['closed', 'in_progress'],
             'closed -> resolved'      => ['closed', 'resolved'],
+        ];
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function invalidRouteIdProvider(): array
+    {
+        return [
+            'alphabetic'       => ['abc'],
+            'sql injection'    => ['1%27%20OR%20%271%27=%271'],
+            'zero'             => ['0'],
+            'negative'         => ['-1'],
+            'integer overflow' => ['99999999999999999999999999999'],
         ];
     }
 }

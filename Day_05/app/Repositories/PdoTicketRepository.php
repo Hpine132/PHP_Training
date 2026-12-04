@@ -58,27 +58,27 @@ class PdoTicketRepository implements TicketRepositoryInterface
         $conditions = [];
         $params = [];
 
-        if (!empty($filters['status'])) {
+        if (isset($filters['status']) && $filters['status'] !== '') {
             $conditions[] = 't.status = :status';
             $params[':status'] = [$filters['status'], PDO::PARAM_STR];
         }
 
-        if (!empty($filters['priority'])) {
+        if (isset($filters['priority']) && $filters['priority'] !== '') {
             $conditions[] = 't.priority = :priority';
             $params[':priority'] = [$filters['priority'], PDO::PARAM_STR];
         }
 
-        if (!empty($filters['department_id'])) {
+        if (isset($filters['department_id']) && $filters['department_id'] !== '') {
             $conditions[] = 't.department_id = :department_id';
             $params[':department_id'] = [(int) $filters['department_id'], PDO::PARAM_INT];
         }
 
-        if (!empty($filters['assignee_id'])) {
+        if (isset($filters['assignee_id']) && $filters['assignee_id'] !== '') {
             $conditions[] = 't.assignee_id = :assignee_id';
             $params[':assignee_id'] = [(int) $filters['assignee_id'], PDO::PARAM_INT];
         }
 
-        if (!empty($filters['search'])) {
+        if (isset($filters['search']) && $filters['search'] !== '') {
             $conditions[] = '(t.title LIKE :search_title OR t.description LIKE :search_desc)';
             $term = '%' . $filters['search'] . '%';
             $params[':search_title'] = [$term, PDO::PARAM_STR];

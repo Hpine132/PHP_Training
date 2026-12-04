@@ -67,10 +67,6 @@ class TicketService
         return $ticket;
     }
 
-    /**
-     * @param array<string, mixed> $filters
-     * @return Ticket[]
-     */
     public function listTickets(array $filters = [], int $limit = 20, int $offset = 0): array
     {
         $cleanFilters = [];
@@ -127,7 +123,6 @@ class TicketService
         $ticket = $this->getTicket($ticketId);
         $oldStatus = $ticket->getStatus();
 
-        // Kiểm tra rule chuyển trạng thái ngay trên Model Ticket
         $ticket->changeStatus($targetStatus);
 
         return $this->tickets->updateStatus($ticketId, $oldStatus, $targetStatus, $changedBy);
@@ -147,9 +142,6 @@ class TicketService
         return $this->tickets->assign($ticketId, $oldAssigneeId, $assigneeId, $changedBy);
     }
 
-    /**
-     * @param array<string, mixed> $data
-     */
     public function updateTicket(int $ticketId, array $data): Ticket
     {
         $ticket = $this->getTicket($ticketId);

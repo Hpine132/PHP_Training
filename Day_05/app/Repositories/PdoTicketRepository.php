@@ -171,7 +171,6 @@ class PdoTicketRepository implements TicketRepositoryInterface
             $updateStmt->execute();
 
             if ($updateStmt->rowCount() === 0) {
-                // Status đã bị request khác thay đổi (hoặc ticket đã bị xóa) -> hủy transaction
                 $this->pdo->rollBack();
 
                 $current = $this->findById($ticketId);
@@ -259,6 +258,32 @@ class PdoTicketRepository implements TicketRepositoryInterface
             return $this->findById((int) $ticket->getId());
         } catch (PDOException $e) {
             throw new DatabaseException('Failed to update ticket details.', 500, $e);
+        }
+    }
+
+    public function departmentExists(int $id): bool
+    {
+        try {
+            $stmt = $this->pdo->prepare('SELECT 1 FROM departments WHERE id = :id LIMIT 1');
+            $stmt->bindValue(':id', $id, PDO::PARAM_INT);
+            $stmt->execute();
+
+            return $stmt->fetchColumn() !== false;
+        } catch (PDOException $e) {
+            throw new DatabaseException('Failed to check department existence.', 500, $e);
+        }
+    }
+
+    public function userExists(int $id): bool
+    {
+        try {
+            $stmt = $this->pdo->prepare('SELECT 1 FROM users WHERE id = :id LIMIT 1');
+            $stmt->bindValue(':id', $id, PDO::PARAM_INT);
+            $stmt->execute();
+
+            return $stmt->fetchColumn() !== false;
+        } catch (PDOException $e) {
+            throw new DatabaseException('Failed to check user existence.', 500, $e);
         }
     }
 

@@ -50,6 +50,16 @@ class TicketService
             assignedId: $assigneeId
         );
 
+        if (!$this->tickets->departmentExists($departmentId)) {
+            throw InvalidTicketDataException::referencedRecordNotFound('department_id');
+        }
+        if (!$this->tickets->userExists($creatorId)) {
+            throw InvalidTicketDataException::referencedRecordNotFound('requester_id');
+        }
+        if ($assigneeId !== null && !$this->tickets->userExists($assigneeId)) {
+            throw InvalidTicketDataException::referencedRecordNotFound('assignee_id');
+        }
+
         return $this->tickets->create($ticket);
     }
 
@@ -125,6 +135,10 @@ class TicketService
 
         $ticket->changeStatus($targetStatus);
 
+        if (!$this->tickets->userExists($changedBy)) {
+            throw InvalidTicketDataException::referencedRecordNotFound('changed_by');
+        }
+
         return $this->tickets->updateStatus($ticketId, $oldStatus, $targetStatus, $changedBy);
     }
 
@@ -138,6 +152,13 @@ class TicketService
         $oldAssigneeId = $ticket->getAssignedId();
 
         $ticket->assignToUserId($assigneeId);
+
+        if (!$this->tickets->userExists($assigneeId)) {
+            throw InvalidTicketDataException::referencedRecordNotFound('assignee_id');
+        }
+        if (!$this->tickets->userExists($changedBy)) {
+            throw InvalidTicketDataException::referencedRecordNotFound('changed_by');
+        }
 
         return $this->tickets->assign($ticketId, $oldAssigneeId, $assigneeId, $changedBy);
     }

@@ -20,4 +20,8 @@ interface TicketRepositoryInterface
     public function assign(int $ticketId, ?int $oldAssigneeId, int $newAssigneeId, int $changedBy): Ticket;
 
     public function updateDetails(Ticket $ticket): Ticket;
+
+    public function departmentExists(int $id): bool;
+
+    public function userExists(int $id): bool;
 }

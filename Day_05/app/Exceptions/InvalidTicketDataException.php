@@ -10,4 +10,9 @@ final class InvalidTicketDataException extends ExceptionManagement
     {
         return new self(sprintf('Ticket %s cannot be empty.', $field));
     }
+
+    public static function referencedRecordNotFound(string $field): self
+    {
+        return new self(sprintf('%s does not exist.', $field));
+    }
 }

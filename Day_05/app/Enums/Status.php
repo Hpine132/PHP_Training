@@ -14,10 +14,10 @@ enum Status: string
     public function label(): string
     {
         return match ($this) {
-            self::OPEN => 'OPEN',
-            self::IN_PROGRESS => 'IN_PROGRESS',
-            self::RESOLVED => 'RESOLVED',
-            self::CLOSED => 'CLOSED',
+            self::OPEN => 'open',
+            self::IN_PROGRESS => 'in_progress',
+            self::RESOLVED => 'resolved',
+            self::CLOSED => 'closed',
         };
     }
 }

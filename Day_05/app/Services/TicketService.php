@@ -32,11 +32,11 @@ class TicketService
             ? (int) $data['assignee_id']
             : null;
 
-        $priorityInput = strtoupper(trim((string) ($data['priority'] ?? Priority::MEDIUM->value)));
+        $priorityInput = strtolower(trim((string) ($data['priority'] ?? Priority::MEDIUM->value)));
         try {
             $priority = Priority::from($priorityInput);
         } catch (ValueError) {
-            throw new InvalidTicketDataException("Invalid priority '{$priorityInput}'. Allowed: LOW, MEDIUM, HIGH.");
+            throw new InvalidTicketDataException("Invalid priority '{$priorityInput}'. Allowed: low, medium, high.");
         }
 
         $ticket = new Ticket(
@@ -81,7 +81,7 @@ class TicketService
         }
 
         if (!empty($filters['priority'])) {
-            $priorityInput = strtoupper(trim((string) $filters['priority']));
+            $priorityInput = strtolower(trim((string) $filters['priority']));
             try {
                 $cleanFilters['priority'] = Priority::from($priorityInput)->value;
             } catch (ValueError) {
@@ -151,7 +151,7 @@ class TicketService
 
         $priority = null;
         if (array_key_exists('priority', $data)) {
-            $priorityInput = strtoupper(trim((string) $data['priority']));
+            $priorityInput = strtolower(trim((string) $data['priority']));
             try {
                 $priority = Priority::from($priorityInput);
             } catch (ValueError) {

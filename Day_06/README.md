@@ -192,54 +192,32 @@ Mọi phản hồi từ API đều tuân theo cấu trúc chung có `success`, `
 
 ## 6. Mô tả Request Lifecycle (Luồng đi của Request trong Laravel)
 
-Sơ đồ tổng quan khi Client gửi một HTTP Request (ví dụ `PUT /api/tickets/1`) đến hệ thống:
-
-```mermaid
-flowchart TD
-    A["Client (Postman / Frontend)"] -->|"HTTP Request (PUT /api/tickets/1)"| B["public/index.php (Entry Point)"]
-    B --> C["Composer Autoload & bootstrap/app.php"]
-    C --> D["Service Container & Service Providers"]
-    D --> E["HTTP Kernel & Middleware Pipeline (ValidateJsonPayload, ...)"]
-    E --> F["Router (routes/api.php)"]
-    F -->|"Khớp route & kiểm tra ràng buộc {id}"| G["Form Request Validation (UpdateTicketRequest)"]
-    G -->|"Hợp lệ + Constructor DI"| H["TicketController@update (inject TicketService)"]
-    H --> I["TicketService::updateTicket()"]
-    I --> J["Ticket Model (Eloquent ORM) <-> MySQL"]
-    J --> H
-    H -->|"JsonResponse"| K["Middleware chiều về & Chuẩn hóa HTTP Response"]
-    G -.->|"Không hợp lệ (ValidationException)"| L["Exception Handler (bootstrap/app.php -> 422 JSON)"]
-    F -.->|"Sai URL / {id} (NotFoundHttpException)"| M["Exception Handler (bootstrap/app.php -> 404 JSON)"]
-    K --> A
-    L --> A
-    M --> A
-```
-
-### Giải thích chi tiết từng bước
-
 1. **Entry Point (`public/index.php`)**:
    - Mọi HTTP request từ client đều đi qua file `public/index.php` đầu tiên.
-   - File này nạp bộ autoloader của Composer (`vendor/autoload.php`) để tự động tải các class PHP, sau đó khởi tạo instance `Application` từ `bootstrap/app.php`.
+   - File này nạp bộ autoloader của Composer (`vendor/autoload.php`), khởi tạo `Application` từ `bootstrap/app.php` và truyền đối tượng `Request::capture()` vào `handleRequest()`.
 
-2. **Khởi tạo Application, Service Container & Service Providers (`bootstrap/app.php`)**:
-   - Laravel khởi tạo **Service Container** (trung tâm quản lý Dependency Injection) và đăng ký các **Service Providers** (Database, Routing, Validation, `AppServiceProvider`, ...).
-   - Tại `bootstrap/app.php`, ứng dụng nạp cấu hình định tuyến (`routes/api.php` tự động gắn tiền tố `/api`), cấu hình middleware và cách xử lý ngoại lệ (Exception Handling).
+2. **Bootstrap, Service Container & Service Providers (`bootstrap/app.php`)**:
+   - Laravel khởi tạo **Service Container** (trung tâm quản lý Dependency Injection), nạp cấu hình từ `bootstrap/app.php` (routing, middleware, exception handler) và chạy bootstrap để đăng ký các **Service Providers** (Database, Routing, Validation, `AppServiceProvider`, ...).
 
-3. **HTTP Kernel & Middleware Pipeline**:
-   - Request được đóng gói thành đối tượng `Illuminate\Http\Request` và đi qua chuỗi Global Middleware cùng nhóm Middleware `api` (bao gồm `ValidateJsonPayload` để kiểm tra cú pháp JSON hợp lệ trước khi đi sâu vào ứng dụng; nếu JSON lỗi sẽ trả ngay `400 Bad Request`).
+3. **Global Middleware**:
+   - Trước khi tìm route, request đi qua chuỗi **Global Middleware** của HTTP Kernel để xử lý các tác vụ chung (chuẩn hóa request, trust proxies, xử lý lỗi...).
 
 4. **Routing (`routes/api.php`)**:
-   - **Router** đối chiếu HTTP method + URI (ví dụ `PUT /api/tickets/1`) với danh sách route trong `routes/api.php` và kiểm tra điều kiện ràng buộc tham số `{id}`.
-   - Nếu không khớp route hoặc `{id}` sai định dạng số, Router ném `NotFoundHttpException` và Exception Handler trả về JSON `404`.
+   - **Router** đối chiếu HTTP method + URI (ví dụ `PUT /api/tickets/1`) với các route đã đăng ký trong `routes/api.php` (tự động gắn tiền tố `/api`) và kiểm tra ràng buộc tham số `{id}`.
+   - Nếu không khớp route hoặc `{id}` sai định dạng số, Router ném `NotFoundHttpException` và Exception Handler tại `bootstrap/app.php` trả về JSON `404`.
 
-5. **Dependency Injection & Form Request Validation**:
-   - Khi khớp tới `[TicketController::class, 'update']`, **Service Container** tự động khởi tạo `TicketService` và truyền vào `TicketController::__construct(TicketService $ticketService)` (**Constructor Injection**).
-   - Trước khi chạy thân hàm `update()`, Laravel tự động resolve `UpdateTicketRequest`: kiểm tra quyền (`authorize()`) và chạy bộ quy tắc `rules()` (kiểm tra enum `status`, `priority` và luồng chuyển trạng thái). Nếu vi phạm, Laravel ném `ValidationException` và trả về JSON `422` nhất quán.
+5. **API / Route Middleware (`ValidateJsonPayload`)**:
+   - Khi đã khớp đúng route thuộc nhóm `api`, request đi qua các middleware gắn cho nhóm/route đó, bao gồm `ValidateJsonPayload` để kiểm tra cú pháp JSON đầu vào (nếu JSON hỏng sẽ trả ngay `400 Bad Request`).
 
-6. **Controller → Service → Eloquent Model → MySQL**:
-   - `TicketController` chỉ giữ vai trò điều phối: lấy dữ liệu sạch từ `$request->validated()` và gọi `$this->ticketService->updateTicket($id, $data)`.
-   - `TicketService` thực thi logic nghiệp vụ, tương tác với database thông qua **Eloquent Model** `Ticket` (sử dụng PDO prepared statements chống SQL Injection).
-   - Nếu không tìm thấy bản ghi trong MySQL, `TicketService` trả về `null` để Controller trả HTTP `404`.
+6. **Dependency Injection & Form Request Validation**:
+   - **Service Container** khởi tạo `TicketController` và tự động truyền `TicketService` vào `__construct(TicketService $ticketService)` (**Constructor Injection**).
+   - Trước khi chạy thân hàm controller (`store`/`update`), Laravel tự động resolve `StoreTicketRequest` hoặc `UpdateTicketRequest` (**Method Injection**): kiểm tra `authorize()` và chạy bộ `rules()` (enum `status`, `priority`, luồng chuyển trạng thái). Nếu dữ liệu không hợp lệ, Laravel ném `ValidationException` và trả về JSON `422` nhất quán.
 
-7. **Tạo Response & trả về Client**:
-   - `TicketController` đóng gói dữ liệu thành `Illuminate\Http\JsonResponse` theo cấu trúc `{success, message, data}`.
-   - Response đi ngược qua các lớp Middleware để gắn HTTP headers/status code cần thiết, sau đó `public/index.php` gửi phản hồi JSON cuối cùng về cho Client.
+7. **Controller → Service → Eloquent Model → MySQL**:
+   - `TicketController` chỉ giữ vai trò điều phối: lấy dữ liệu sạch từ `$request->validated()` và gọi phương thức tương ứng của `TicketService`.
+   - `TicketService` thực thi logic nghiệp vụ, tương tác với MySQL thông qua **Eloquent Model** `Ticket` (sử dụng PDO prepared statements chống SQL Injection).
+   - Nếu không tìm thấy bản ghi, `TicketService` trả về `null` (hoặc `false`) để Controller trả JSON `404`.
+
+8. **Tạo Response & trả về Client**:
+   - `TicketController` đóng gói kết quả thành `Illuminate\Http\JsonResponse` theo cấu trúc `{success, message, data}`.
+   - Response đi ngược trở ra qua các lớp Middleware (route middleware → global middleware) để gắn headers/status code cần thiết, sau đó `public/index.php` gửi phản hồi JSON cuối cùng về cho Client.

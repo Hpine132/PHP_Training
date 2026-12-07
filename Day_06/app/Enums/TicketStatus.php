@@ -9,9 +9,6 @@ enum TicketStatus: string
     case Resolved = 'resolved';
     case Closed = 'closed';
 
-    /**
-     * @return list<self>
-     */
     public function allowedTransitions(): array
     {
         return match ($this) {
@@ -45,9 +42,6 @@ enum TicketStatus: string
         return "Cannot transition status from '{$this->value}' to '{$nextStatus->value}'. Allowed next status: ".implode(', ', $allowed).'.';
     }
 
-    /**
-     * @return list<string>
-     */
     public static function values(): array
     {
         return array_column(self::cases(), 'value');

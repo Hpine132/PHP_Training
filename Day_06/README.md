@@ -221,3 +221,34 @@ Mọi phản hồi từ API đều tuân theo cấu trúc chung có `success`, `
 8. **Tạo Response & trả về Client**:
    - `TicketController` đóng gói kết quả thành `Illuminate\Http\JsonResponse` theo cấu trúc `{success, message, data}`.
    - Response đi ngược trở ra qua các lớp Middleware (route middleware → global middleware) để gắn headers/status code cần thiết, sau đó `public/index.php` gửi phản hồi JSON cuối cùng về cho Client.
+
+---
+
+## 7. Báo cáo phần hỗ trợ của AI trong quá trình phát triển
+
+### 1. Code, Validation & Chuẩn hóa API
+- **Cấu hình `.gitignore`**: bổ sung các biến thể `.env.*` (giữ `.env.example`), IDE helpers (`_ide_helper_models.php`, `.phpstorm.meta.php`), `/coverage`, cấu hình AI cục bộ và file tạm.
+- **Enum & Quy tắc chuyển trạng thái**:
+  - `app/Enums/TicketStatus.php`: định nghĩa `open`, `in_progress`, `resolved`, `closed` cùng logic kiểm tra luồng chuyển trạng thái (`open -> in_progress -> resolved/closed`, `resolved -> closed`, cho phép giữ nguyên trạng thái hiện tại).
+  - `app/Enums/TicketPriority.php`: định nghĩa `low`, `medium`, `high`.
+- **Form Request Validation**:
+  - `app/Http/Requests/StoreTicketRequest.php` và `app/Http/Requests/UpdateTicketRequest.php`: tách riêng logic validate đầu vào và luồng chuyển trạng thái khi cập nhật.
+- **Model, Service & Controller**:
+  - `app/Models/Ticket.php`: cast `status` và `priority` sang Enum.
+  - `app/Services/TicketService.php`: gán giá trị mặc định qua Enum và kiểm tra luồng chuyển trạng thái ở tầng Service.
+  - `app/Http/Controllers/TicketController.php`: sử dụng `StoreTicketRequest`, `UpdateTicketRequest` và gọi thống nhất qua `TicketService`.
+- **Middleware & Chuẩn hóa Exception JSON**:
+  - `app/Http/Middleware/ValidateJsonPayload.php`: chặn payload JSON sai cú pháp hoặc không phải JSON object bằng HTTP `400 Bad Request`.
+  - `bootstrap/app.php`: gắn `ValidateJsonPayload` vào nhóm middleware `api` và chuẩn hóa JSON trả về (`{success, message, data}`) cho lỗi `422` (kèm `errors`) và `404`.
+  - `routes/api.php`: thêm ràng buộc số nguyên dương `[1-9][0-9]{0,17}` cho `{id}` để tránh lỗi `500` khi truyền ID sai định dạng.
+
+### 2. Kiểm thử & Rà soát hệ thống
+- **Viết bộ test tự động**:
+  - `tests/Unit/TicketStatusTest.php`: kiểm thử ma trận chuyển trạng thái hợp lệ/không hợp lệ và tập giá trị Enum.
+  - `tests/Feature/TicketValidationTest.php`: kiểm thử validation đầu vào, luồng chuyển trạng thái, JSON hỏng (`400`), JSON lỗi validation (`422`) và `{id}` sai định dạng (`404`).
+- **Rà soát bảo mật, Input & Đối chiếu yêu cầu**:
+  - Kiểm tra SQL Injection, Mass Assignment, boundary input và xử lý lỗi `500` ở route `{id}` cũng như đồng nhất format `422`.
+  - Hỗ trợ kiểm tra trạng thái Docker MySQL (`mysql-local`), `php artisan route:list`, rà soát lỗi mất `vendor/` khi kiểm tra workspace và đối chiếu đầy đủ các đầu mục bàn giao.
+
+### 3. Tài liệu & Giải thích kiến thức
+- Soạn thảo và chuẩn hóa nội dung `README.md` (cài đặt, cấu trúc thư mục, danh sách route, format JSON response và Request Lifecycle 8 bước theo đúng thứ tự thực thi của Laravel).

@@ -124,7 +124,15 @@ QUEUE_CONNECTION=database
 MAIL_MAILER=log
 ```
 
-Chạy migration, seed dữ liệu mẫu và khởi chạy server:
+Tạo database `ticket_workflow` trong MySQL bằng tài khoản có quyền tạo database:
+
+```sql
+CREATE DATABASE IF NOT EXISTS ticket_workflow
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+```
+
+Từ thư mục `Day_08`, chạy migration để tạo bảng, nạp dữ liệu mẫu và khởi chạy server:
 
 ```bash
 php artisan migrate --seed

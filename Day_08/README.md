@@ -134,12 +134,22 @@ CREATE DATABASE IF NOT EXISTS ticket_workflow
     COLLATE utf8mb4_unicode_ci;
 ```
 
-Từ thư mục `Day_08`, chạy migration để tạo bảng, nạp dữ liệu mẫu và khởi chạy server:
+Từ thư mục `Day_08`, chạy migration để tạo bảng.
 
 ```bash
-php artisan migrate --seed
+php artisan migrate
+```
+
+### Dữ liệu mẫu cho môi trường local và testing
+
+Chạy các lệnh sau trên database dùng để phát triển hoặc kiểm thử.
+
+```bash
+php artisan db:seed --class=DemoSeeder
 php artisan serve
 ```
+
+`DemoSeeder` tạo phòng ban, tài khoản mẫu và gọi `TicketSeeder` để tạo ticket mẫu. Seeder chỉ chạy khi `APP_ENV` là `local` hoặc `testing`. Seeder mặc định `DatabaseSeeder` hiện không tạo dữ liệu.
 
 *(Tùy chọn)* Chạy queue worker để xử lý gửi notification từ bảng `jobs` (với `MAIL_MAILER=log`, nội dung mail được ghi vào `storage/logs/laravel.log`):
 
@@ -147,7 +157,7 @@ php artisan serve
 php artisan queue:work
 ```
 
-### Tài khoản seed mặc định (`DatabaseSeeder`)
+### Tài khoản mẫu (`DemoSeeder`)
 Mật khẩu của các tài khoản mẫu là `password`. `staff.hr@example.com` thuộc phòng HR, các tài khoản còn lại thuộc IT Support.
 
 | Email | Role | Status |
@@ -157,6 +167,18 @@ Mật khẩu của các tài khoản mẫu là `password`. `staff.hr@example.com
 | `staff.hr@example.com` | `staff` | `active` |
 | `admin@example.com` | `admin` | `active` |
 | `inactive@example.com` | `user` | `inactive` |
+
+### Tạo Admin khi triển khai
+
+Cấu hình `APP_ENV=production` và `APP_DEBUG=false` rồi chạy migration. Người vận hành có quyền truy cập terminal của môi trường triển khai chạy lệnh sau.
+
+```bash
+php artisan app:create-admin
+```
+
+Lệnh hỏi tên, email và mật khẩu tương tác. Mật khẩu được nhập ẩn, phải có ít nhất 16 ký tự, tối đa 72 byte và phải nhập lại để xác nhận. Lệnh tạo tài khoản `admin` ở trạng thái `active` với mật khẩu đã băm. Email đã tồn tại bị từ chối và tài khoản hiện có giữ nguyên. Admin được tạo không cần phòng ban. Hãy thiết lập các phòng ban thật trước khi tạo ticket.
+
+Nếu database triển khai từng được seed bằng phiên bản cũ, hãy vô hiệu hóa các tài khoản mẫu còn tồn tại và thu hồi token đã cấp cho các tài khoản đó.
 
 ---
 
@@ -446,7 +468,7 @@ Headers chung:
 
 ## 7. Kịch bản Test Thủ Công (Manual Test Cases)
 
-Sử dụng Postman / Insomnia / `curl` với Base URL `http://127.0.0.1:8000/api` và dữ liệu seed từ `DatabaseSeeder` (mật khẩu `password`).
+Sử dụng Postman / Insomnia / `curl` với Base URL `http://127.0.0.1:8000/api` và dữ liệu seed từ `DemoSeeder` (mật khẩu `password`).
 
 ### 7.1. Authentication (`POST /api/login`, `POST /api/logout`)
 | ID | Kịch bản | Đầu vào / Điều kiện | Kết quả mong đợi |
@@ -530,10 +552,12 @@ Chạy `php artisan test` mỗi lần kiểm thử. Chỉ chạy lại `php arti
 
 ### Kết quả trước và sau thao tác
 
-Kết quả dưới đây được xác nhận bằng bộ test trên MySQL 8.4. Hai lần chạy liên tiếp trên cùng schema đều đạt **30 test, 424 assertions**. Sau khi chạy, database test vẫn có 9 migration đã áp dụng và 0 bản ghi trong các bảng users, departments, tickets, ticket_histories, comments và jobs.
+Kết quả dưới đây được xác nhận bằng bộ test trên MySQL 8.4. Hai lần chạy liên tiếp trên cùng schema đều đạt **38 test, 468 assertions**. Sau khi chạy, database test vẫn có 9 migration đã áp dụng và 0 bản ghi trong các bảng users, departments, tickets, ticket_histories, comments và jobs.
 
 | Kịch bản | Trước thao tác | Sau thao tác |
 |---|---|---|
+| Seeder mặc định hoặc DemoSeeder chạy ở production | Ghi nhận số phòng ban, tài khoản và ticket | Seeder mặc định không tạo dữ liệu. DemoSeeder từ chối chạy và số bản ghi giữ nguyên |
+| Tạo Admin từ terminal | Chưa có tài khoản với email đã nhập | Có tài khoản Admin active, mật khẩu được băm. Email trùng bị từ chối và tài khoản cũ giữ nguyên |
 | Tạo ticket hợp lệ | Chưa có ticket tương ứng | HTTP 201, ticket ở `open`, creator là user đăng nhập và có History `created` |
 | Tạo ticket với dữ liệu sai | Ghi nhận số ticket và History hiện tại | HTTP 422, cả hai số lượng giữ nguyên |
 | Staff rồi Admin phân công | Assignee trống, chưa có History phân công | Chọn người nhận cùng phòng ban hai lần, History ghi đúng giá trị cũ và mới cho mỗi lần |

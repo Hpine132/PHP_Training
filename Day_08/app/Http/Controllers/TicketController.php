@@ -4,11 +4,18 @@ namespace App\Http\Controllers;
 
 use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
+use App\Http\Requests\AssignTicketRequest;
+use App\Http\Requests\ChangeTicketStatusRequest;
+use App\Http\Requests\StoreCommentRequest;
+use App\Http\Requests\StoreTicketRequest;
+use App\Http\Resources\CommentResource;
 use App\Http\Resources\TicketResource;
+use App\Http\Responses\ApiResponse;
+use App\Models\Ticket;
+use App\Models\User;
 use App\Services\TicketService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\Rule;
 
 class TicketController extends Controller
@@ -17,7 +24,7 @@ class TicketController extends Controller
         private readonly TicketService $ticketService
     ) {}
 
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'status' => ['nullable', Rule::enum(TicketStatus::class)],
@@ -28,15 +35,79 @@ class TicketController extends Controller
         ]);
 
         $perPage = (int) ($validated['per_page'] ?? 15);
-        $tickets = $this->ticketService->getTickets($validated, $perPage);
+        $tickets = $this->ticketService->getTickets($request->user(), $validated, $perPage);
 
-        return TicketResource::collection($tickets);
+        return ApiResponse::paginated(TicketResource::collection($tickets));
+    }
+
+    public function store(StoreTicketRequest $request): JsonResponse
+    {
+        $ticket = $this->ticketService->createTicket(
+            creator: $request->user(),
+            data: $request->validated(),
+        );
+
+        return ApiResponse::created(
+            data: new TicketResource($ticket),
+            message: 'Ticket created successfully.',
+        );
+    }
+
+    public function show(Ticket $ticket): JsonResponse
+    {
+        $ticket = $this->ticketService->getTicketDetail($ticket);
+
+        return ApiResponse::success(new TicketResource($ticket));
+    }
+
+    public function assign(AssignTicketRequest $request, Ticket $ticket): JsonResponse
+    {
+        $assignee = User::query()->findOrFail($request->validated('assignee_id'));
+
+        $updatedTicket = $this->ticketService->assignTicket(
+            ticket: $ticket,
+            assignee: $assignee,
+            actor: $request->user(),
+        );
+
+        return ApiResponse::success(
+            data: new TicketResource($updatedTicket),
+            message: 'Ticket assigned successfully.',
+        );
+    }
+
+    public function changeStatus(ChangeTicketStatusRequest $request, Ticket $ticket): JsonResponse
+    {
+        $newStatus = TicketStatus::from($request->validated('status'));
+
+        $updatedTicket = $this->ticketService->changeStatus(
+            ticket: $ticket,
+            newStatus: $newStatus,
+            actor: $request->user(),
+        );
+
+        return ApiResponse::success(
+            data: new TicketResource($updatedTicket),
+            message: 'Ticket status updated successfully.',
+        );
+    }
+
+    public function storeComment(StoreCommentRequest $request, Ticket $ticket): JsonResponse
+    {
+        $comment = $this->ticketService->addComment(
+            ticket: $ticket,
+            author: $request->user(),
+            content: $request->validated('content'),
+        );
+
+        return ApiResponse::created(
+            data: new CommentResource($comment),
+            message: 'Comment added successfully.',
+        );
     }
 
     public function dashboard(): JsonResponse
     {
-        return response()->json([
-            'data' => $this->ticketService->getDashboardStats(),
-        ]);
+        return ApiResponse::success($this->ticketService->getDashboardStats());
     }
 }

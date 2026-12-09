@@ -15,17 +15,24 @@ class TicketResource extends JsonResource
             'description' => $this->description,
             'status' => $this->status,
             'priority' => $this->priority,
-            'creator' => $this->creator ? [
+            'creator' => $this->whenLoaded('creator', fn () => $this->creator ? [
                 'id' => $this->creator->id,
                 'name' => $this->creator->name,
-            ] : null,
+            ] : null),
             'assignee_id' => $this->assignee_id,
-            'department' => $this->department ? [
+            'assignee' => $this->whenLoaded('assignee', fn () => $this->assignee ? [
+                'id' => $this->assignee->id,
+                'name' => $this->assignee->name,
+            ] : null),
+            'department' => $this->whenLoaded('department', fn () => $this->department ? [
                 'id' => $this->department->id,
                 'name' => $this->department->name,
                 'code' => $this->department->code,
-            ] : null,
+            ] : null),
+            'resolved_at' => $this->resolved_at,
             'created_at' => $this->created_at,
+            'comments' => CommentResource::collection($this->whenLoaded('comments')),
+            'histories' => TicketHistoryResource::collection($this->whenLoaded('histories')),
         ];
     }
 }

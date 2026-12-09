@@ -29,6 +29,7 @@ class TicketFactory extends Factory
             'creator_id' => User::factory(),
             'assignee_id' => fake()->boolean(85) ? User::factory() : null,
             'department_id' => Department::factory(),
+            'resolved_at' => null,
         ];
     }
 }

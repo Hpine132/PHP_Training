@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\TicketStatus;
 use App\Models\Ticket;
 use App\Models\TicketHistory;
 use App\Models\User;
@@ -22,7 +23,10 @@ class TicketHistoryFactory extends Factory
         return [
             'ticket_id' => Ticket::factory(),
             'user_id' => User::factory(),
-            'content' => fake()->paragraph(),
+            'action' => 'status_changed',
+            'field' => 'status',
+            'old_value' => TicketStatus::OPEN->value,
+            'new_value' => TicketStatus::IN_PROGRESS->value,
         ];
     }
 }

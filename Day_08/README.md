@@ -146,12 +146,13 @@ php artisan queue:work
 ```
 
 ### Tài khoản seed mặc định (`DatabaseSeeder`)
-Tất cả đều thuộc department `1` (`IT Support`), mật khẩu là `password`:
+Mật khẩu của các tài khoản mẫu là `password`. `staff.hr@example.com` thuộc phòng HR, các tài khoản còn lại thuộc IT Support.
 
 | Email | Role | Status |
 |---|---|---|
 | `user@example.com` | `user` | `active` |
 | `staff@example.com` | `staff` | `active` |
+| `staff.hr@example.com` | `staff` | `active` |
 | `admin@example.com` | `admin` | `active` |
 | `inactive@example.com` | `user` | `inactive` |
 
@@ -499,7 +500,46 @@ Sử dụng Postman / Insomnia / `curl` với Base URL `http://127.0.0.1:8000/ap
 
 ---
 
-## 8. Format code (Laravel Pint)
+## 8. Kiểm thử tự động với MySQL riêng
+
+Tạo database và tài khoản test một lần bằng tài khoản quản trị MySQL. Thay `MAT_KHAU_TEST` bằng mật khẩu riêng.
+
+```sql
+CREATE DATABASE IF NOT EXISTS ticket_workflow_test
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+CREATE USER 'ticket_workflow_test'@'127.0.0.1' IDENTIFIED BY 'MAT_KHAU_TEST';
+GRANT ALL PRIVILEGES ON ticket_workflow_test.* TO 'ticket_workflow_test'@'127.0.0.1';
+```
+
+Từ thư mục `Day_08`, tạo `.env.testing` và điền mật khẩu vừa đặt.
+
+```bash
+cp -n .env.testing.example .env.testing
+php artisan key:generate --env=testing
+php artisan migrate --env=testing
+```
+
+Chạy `php artisan test` mỗi lần kiểm thử. Chỉ chạy lại `php artisan migrate --env=testing` khi có migration mới. Các test tạo dữ liệu cần thiết trong transaction rồi rollback, riêng test kiểm tra commit thật tự xóa các bản ghi fixture sau khi xác minh. Schema được giữ lại giữa các lần chạy và không cần seed. PHPUnit cố định tên database là `ticket_workflow_test` và kiểm tra kết nối trước khi tạo fixture. Tài khoản test chỉ có quyền trên schema này.
+
+### Kết quả trước và sau thao tác
+
+Kết quả dưới đây được xác nhận bằng bộ test trên MySQL 8.4. Hai lần chạy liên tiếp trên cùng schema đều đạt **27 test, 404 assertions**. Sau khi chạy, database test vẫn có 9 migration đã áp dụng và 0 bản ghi trong các bảng users, departments, tickets, ticket_histories, comments và jobs.
+
+| Kịch bản | Trước thao tác | Sau thao tác |
+|---|---|---|
+| Tạo ticket hợp lệ | Chưa có ticket tương ứng | HTTP 201, ticket ở `open`, creator là user đăng nhập và có History `created` |
+| Tạo ticket với dữ liệu sai | Ghi nhận số ticket và History hiện tại | HTTP 422, cả hai số lượng giữ nguyên |
+| Staff rồi Admin phân công | Assignee trống, chưa có History phân công | Assignee đổi hai lần, History ghi đúng giá trị cũ và mới cho mỗi lần |
+| Phân công bị từ chối | Assignee trống, chưa có History phân công | HTTP 403 hoặc 422 theo từng ca, assignee và History giữ nguyên |
+| Chuyển trạng thái hợp lệ | `open`, `resolved_at` rỗng, 0 History | Qua `in_progress`, `resolved`, `closed` có lần lượt 1, 2, 3 History. `resolved_at` được ghi khi sang `resolved` và giữ nguyên khi đóng |
+| Chuyển trạng thái sai | Ghi nhận trạng thái và toàn bộ bản ghi ticket | HTTP 422, ticket giữ nguyên và không thêm History |
+| Comment hợp lệ rồi bị từ chối | Ticket mở, 0 comment | Comment hợp lệ được lưu sau khi trim. Comment rỗng, trái quyền hoặc trên ticket đã đóng đều bị từ chối, số comment giữ ở 1 |
+| MySQL từ chối ghi History khi Resolve | `in_progress`, `resolved_at` rỗng, 0 History | MySQL báo lỗi khóa ngoại 1452. Ticket giữ nguyên, 0 History, 0 event và 0 job |
+| Commit transaction ngoài | Khi transaction còn mở, 0 event và 0 job | Sau commit có 3 event và 3 job, ticket đã Resolve và được phân công, lưu 2 History và 1 comment |
+| Rollback transaction ngoài | Khi transaction còn mở, 0 event và 0 job | Sau rollback ticket trở về `in_progress`, assignee và `resolved_at` rỗng, 0 History, 0 comment, 0 event và 0 job |
+
+## 9. Format code (Laravel Pint)
 ```bash
 ./vendor/bin/pint --dirty
 ```

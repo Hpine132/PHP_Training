@@ -6,6 +6,7 @@
 .env
 .env.*
 !.env.example
+!.env.testing.example
 
 # Node & Vite build artifacts
 /node_modules

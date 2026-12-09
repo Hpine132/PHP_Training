@@ -6,8 +6,8 @@ use App\Models\Ticket;
 use App\Models\User;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
-
-class TicketAssigned
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
+class TicketAssigned implements ShouldDispatchAfterCommit
 {
     use Dispatchable, SerializesModels;
 

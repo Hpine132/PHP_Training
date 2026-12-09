@@ -19,10 +19,9 @@ use Illuminate\Support\Facades\DB;
 
 class TicketService
 {
-    public function getTickets(User $user, array $filters, int $perPage = 15): Paginator
+    public function getTickets(array $filters, int $perPage = 15): Paginator
     {
         return Ticket::query()
-            ->accessibleBy($user)
             ->with([
                 'creator:id,name',
                 'assignee:id,name',

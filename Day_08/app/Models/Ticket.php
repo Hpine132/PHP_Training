@@ -60,22 +60,6 @@ class Ticket extends Model
         return $this->hasMany(TicketHistory::class);
     }
 
-    public function scopeAccessibleBy(Builder $query, User $user): Builder
-    {
-        if ($user->isAdmin()) {
-            return $query;
-        }
-
-        return $query->where(function (Builder $q) use ($user) {
-            $q->where('creator_id', $user->id)
-                ->orWhere('assignee_id', $user->id);
-
-            if ($user->isStaff() && $user->department_id !== null) {
-                $q->orWhere('department_id', $user->department_id);
-            }
-        });
-    }
-
     public function scopeFilter(Builder $query, array $filters): Builder
     {
         return $query

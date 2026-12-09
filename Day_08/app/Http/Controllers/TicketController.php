@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\TicketService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
 class TicketController extends Controller
@@ -35,16 +36,19 @@ class TicketController extends Controller
         ]);
 
         $perPage = (int) ($validated['per_page'] ?? 15);
-        $tickets = $this->ticketService->getTickets($request->user(), $validated, $perPage);
+        $tickets = $this->ticketService->getTickets($validated, $perPage);
 
         return ApiResponse::paginated(TicketResource::collection($tickets));
     }
 
     public function store(StoreTicketRequest $request): JsonResponse
     {
+        $data = $request->validated();
+        Gate::authorize('create', [Ticket::class, (int) $data['department_id']]);
+
         $ticket = $this->ticketService->createTicket(
             creator: $request->user(),
-            data: $request->validated(),
+            data: $data,
         );
 
         return ApiResponse::created(
@@ -63,6 +67,7 @@ class TicketController extends Controller
     public function assign(AssignTicketRequest $request, Ticket $ticket): JsonResponse
     {
         $assignee = User::query()->findOrFail($request->validated('assignee_id'));
+        Gate::authorize('assign', [$ticket, $assignee]);
 
         $updatedTicket = $this->ticketService->assignTicket(
             ticket: $ticket,

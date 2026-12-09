@@ -19,7 +19,7 @@ Dự án REST API quản lý **Ticket Helpdesk Workflow** xây dựng trên Lara
 |---|---|---|
 | **Auth & Active Check** | `AuthController`, `EnsureUserIsActive` | Đăng nhập/xuất bằng Sanctum token; chặn tài khoản `inactive` ở cả lúc login lẫn khi dùng token cũ |
 | **Validation** | `StoreTicketRequest`, `AssignTicketRequest`, `ChangeTicketStatusRequest`, `StoreCommentRequest`, `LoginRequest` | Chuẩn hóa và kiểm tra định dạng/ràng buộc dữ liệu đầu vào
-| **Authorization** | `TicketPolicy`, route middleware `can:...`, `Ticket::scopeAccessibleBy()` | Kiểm tra quyền theo vai trò
+| **Authorization** | `TicketPolicy`, route middleware `can:...` | Kiểm tra quyền xem và quyền thao tác trên ticket
 | **Business Logic** | `TicketService`, `TicketStatus` | Thực thi quy tắc workflow, khóa dòng `lockForUpdate()`, bọc `DB::transaction`, cập nhật `resolved_at`, ghi `ticket_histories` |
 | **Response & Exception** | `ApiResponse`, `ApiExceptionHandler`, `BusinessException` | Chuẩn hóa toàn bộ JSON response thành công & lỗi (`401`, `403`, `404`, `422`) |
 | **Async Notification** | `TicketAssigned`, `TicketStatusChanged`, `TicketCommented`, `SendTicketNotification` (`ShouldQueue`), `TicketWorkflowNotification` | Chỉ dispatch event sau khi DB transaction commit xong; listener chạy qua Queue |
@@ -50,27 +50,28 @@ Dự án REST API quản lý **Ticket Helpdesk Workflow** xây dựng trên Lara
 
 | Vai trò / Quan hệ với Ticket | Tạo Ticket | Xem List (`GET /tickets`) | Xem Chi tiết (`show`) | Phân công (`assign`) | Đổi trạng thái (`status`) | Comment | Dashboard |
 |---|---|---|---|---|---|---|---|
-| **`admin`** (`active`) | Có | Tất cả | Có | Có (mọi ticket) | Có | Có | Có |
-| **`staff` cùng department** (`active`) | Có | Dept của mình (+ tự tạo/được gán) | Có | Có | Có | Có | Có |
-| **`staff` khác department** (`active`) | Có | Không thấy ticket dept khác | `403` | `403` | `403` | `403` | Có |
-| **`user` là `creator` hoặc `assignee`** (`active`) | Có | Chỉ ticket mình tạo / được gán | Có | `403` | Có | Có | Có |
-| **`user` không liên quan** (`active`) | Có | Không thấy ticket người khác | `403` | `403` | `403` | `403` | Có |
+| **`admin`** (`active`) | Mọi phòng ban | Tất cả | Có | Mọi ticket, cho người nhận cùng phòng ban với ticket | Có | Có | Có |
+| **`staff` cùng phòng ban với ticket** (`active`) | Phòng ban của mình | Tất cả | Có | Cho người nhận cùng phòng ban | Có | Có | Có |
+| **`staff` khác phòng ban với ticket** (`active`) | `403` khi chọn phòng ban khác | Tất cả | Có | `403` | `403` | Có | Có |
+| **`user` là `creator` hoặc `assignee`** (`active`) | Có | Tất cả | Có | `403` | Có | Có | Có |
+| **`user` không liên quan** (`active`) | Có | Tất cả | Có | `403` | `403` | Có | Có |
 | **User `inactive`** | `403` | `403` | `403` | `403` | `403` | `403` | `403` |
 
-- Truy cập trái quyền luôn trả `403 FORBIDDEN` và **không** trả bất kỳ dữ liệu nào của ticket.
+- Mọi tài khoản `active` đã đăng nhập đều xem được danh sách và chi tiết của mọi ticket, kể cả ticket ở phòng ban khác.
+- Staff chỉ được xem và comment trên ticket khác phòng ban, kể cả với ticket cũ mà Staff là creator hoặc assignee. Thao tác ghi trái quyền trả `403 FORBIDDEN`.
 - `GET /api/tickets/dashboard` cho phép mọi user `active` đã đăng nhập xem thống kê toàn hệ thống.
 
 ### 4.3. Tạo Ticket (`POST /api/tickets`)
 - `title`: bắt buộc, sau `trim` không được rỗng, tối đa `200` ký tự.
 - `description`: bắt buộc, sau `trim` tối thiểu `20` ký tự.
 - `priority`: chuẩn hóa `strtolower()`, chỉ chấp nhận `low`, `medium`, `high`.
-- `department_id`: bắt buộc, phải tồn tại trong bảng `departments`.
+- `department_id`: bắt buộc, phải tồn tại trong bảng `departments`. Staff chỉ được chọn phòng ban của mình. Admin và user thường được chọn bất kỳ phòng ban hợp lệ nào.
 - `creator_id`: luôn lấy từ user đang đăng nhập (không nhận từ payload để tránh giả mạo).
 - Ticket mới mặc định có `status = open` và tự động ghi 1 bản ghi `ticket_histories` (`action = created`, `field = status`, `new_value = open`) trong cùng transaction.
 
 ### 4.4. Phân công Ticket (`PATCH /api/tickets/{ticket}/assign`)
 - Chỉ `admin` hoặc `staff` cùng `department_id` với ticket mới được phân công (`user` thường hoặc `staff` khác department → `403 FORBIDDEN`).
-- `assignee_id` bắt buộc tồn tại trong bảng `users` và phải có `status = active`.
+- `assignee_id` phải là user đang `active` và thuộc cùng phòng ban với ticket. Điều kiện cùng phòng ban áp dụng cả khi Admin phân công. Người nhận khác phòng ban hoặc chưa có phòng ban trả `403 FORBIDDEN`. Người nhận không tồn tại hoặc inactive trả `422 VALIDATION_ERROR`.
 - Không cho phép phân công khi ticket đã ở trạng thái `closed` (`422 TICKET_CLOSED`).
 - Khi hợp lệ: cập nhật `assignee_id`, ghi `ticket_histories` (`action = assigned`, `field = assignee_id`, `old_value`, `new_value`) trong cùng transaction, sau đó dispatch `TicketAssigned`.
 
@@ -78,13 +79,13 @@ Dự án REST API quản lý **Ticket Helpdesk Workflow** xây dựng trên Lara
 - Chỉ cho phép chuyển đổi một chiều theo đúng workflow:
   `open` → `in_progress` → `resolved` → `closed`
 - Mọi chuyển đổi khác (nhảy cóc `open -> resolved`, đi ngược `resolved -> in_progress`, giữ nguyên trạng thái, hoặc chuyển từ `closed`) đều bị từ chối với `422 INVALID_STATUS_TRANSITION`.
-- Mọi user có quyền truy cập ticket (`creator`, `assignee`, `staff` cùng department, `admin`) đều được đổi trạng thái.
+- Admin được đổi trạng thái mọi ticket. Staff chỉ được đổi trạng thái ticket cùng phòng ban. User thường được đổi trạng thái ticket do mình tạo hoặc được giao cho mình.
 - Khi chuyển sang `resolved`: tự động ghi nhận `resolved_at = now()`.
 - Không tồn tại endpoint sửa tự do cột `status`, đảm bảo không thể bỏ qua quy tắc chuyển trạng thái qua API.
 - **Tính nhất quán dữ liệu:** dùng `DB::transaction` kết hợp khóa dòng `lockForUpdate()` để đọc trạng thái mới nhất, cập nhật `tickets` và tạo `ticket_histories` (`action = status_changed`, `field = status`, `old_value`, `new_value`) trong cùng transaction; nếu tạo history thất bại sẽ rollback toàn bộ.
 
 ### 4.6. Comment (`POST /api/tickets/{ticket}/comments`)
-- Chỉ user có quyền truy cập ticket mới được comment (`403 FORBIDDEN` nếu trái quyền).
+- Mọi tài khoản `active` đã đăng nhập đều được comment, kể cả người ngoài phòng ban hoặc không liên quan tới ticket.
 - `content`: bắt buộc, không được rỗng sau `trim()`.
 - Không cho phép comment khi ticket đã `closed` (`422 TICKET_CLOSED`).
 - Lưu comment thành công sẽ dispatch `TicketCommented`.
@@ -92,9 +93,10 @@ Dự án REST API quản lý **Ticket Helpdesk Workflow** xây dựng trên Lara
 ### 4.7. Thứ tự kiểm tra lỗi & Xử lý Notification sau commit
 - **Thứ tự ưu tiên kiểm tra mỗi request:**
   1. **Authentication (`401` / `403 USER_INACTIVE`)**: kiểm tra token Sanctum và trạng thái `active`.
-  2. **Authorization (`403 FORBIDDEN`)**: kiểm tra `TicketPolicy` trước khi validate hoặc kiểm tra rule nghiệp vụ (ví dụ user không có quyền comment vào ticket `closed` sẽ nhận `403`, không phải `422`).
-  3. **Validation (`422 VALIDATION_ERROR`)**: Form Request kiểm tra định dạng/ràng buộc input.
-  4. **Business Rule (`422`)**: Service kiểm tra state machine, ticket `closed`, tính hợp lệ nghiệp vụ.
+  2. **Quyền trên route (`403 FORBIDDEN`)**: áp dụng `TicketPolicy` cho các route có kiểm tra quyền. Ví dụ, user thường bị chặn trước bước kiểm tra dữ liệu phân công.
+  3. **Validation (`422 VALIDATION_ERROR`)**: Form Request kiểm tra định dạng và ràng buộc đầu vào.
+  4. **Quyền theo dữ liệu đã kiểm tra (`403 FORBIDDEN`)**: kiểm tra phòng ban chọn khi tạo ticket và phòng ban của người nhận khi phân công.
+  5. **Business Rule (`422`)**: Service kiểm tra luồng trạng thái và các giới hạn của ticket đã đóng.
 - **Notification sau khi commit:** không gửi email trực tiếp bên trong `DB::transaction`. Các event (`TicketAssigned`, `TicketStatusChanged`, `TicketCommented`) chỉ được dispatch sau khi transaction commit thành công và được xử lý bất đồng bộ qua Queue listener `SendTicketNotification` (`ShouldQueue`), gửi `TicketWorkflowNotification` tới `creator` / `assignee` đang `active` (loại trừ người vừa thực hiện thao tác).
 
 ---
@@ -206,7 +208,7 @@ Headers chung:
 | `401` | `UNAUTHENTICATED` | Thiếu hoặc sai Bearer token |
 | `401` | `INVALID_CREDENTIALS` | Sai email hoặc mật khẩu khi login |
 | `403` | `USER_INACTIVE` | Tài khoản đang ở trạng thái `inactive` |
-| `403` | `FORBIDDEN` | Không có quyền thực hiện thao tác / xem dữ liệu |
+| `403` | `FORBIDDEN` | Không có quyền phân công hoặc đổi trạng thái |
 | `404` | `NOT_FOUND` | Không tìm thấy tài nguyên |
 | `422` | `VALIDATION_ERROR` | Dữ liệu đầu vào sai (kèm object `errors`) |
 | `422` | `INVALID_STATUS_TRANSITION` | Chuyển trạng thái sai quy trình |
@@ -334,12 +336,12 @@ Headers chung:
   }
 }
 ```
-**Response xem ticket trái quyền (`403 Forbidden`):**
+**Response khi tài khoản inactive xem ticket (`403 Forbidden`):**
 ```json
 {
   "success": false,
-  "message": "This action is unauthorized.",
-  "error_code": "FORBIDDEN"
+  "message": "Your account is inactive.",
+  "error_code": "USER_INACTIVE"
 }
 ```
 
@@ -463,14 +465,15 @@ Sử dụng Postman / Insomnia / `curl` với Base URL `http://127.0.0.1:8000/ap
 | TC-08 | `title` rỗng hoặc > 200 ký tự | `title: "   "` hoặc chuỗi 201 ký tự | `422` (`VALIDATION_ERROR`) |
 | TC-09 | `description` < 20 ký tự | `description: "qua ngan"` hoặc toàn khoảng trắng | `422` (`VALIDATION_ERROR`) |
 | TC-10 | `priority` hoặc `department_id` sai | `priority: "urgent"` hoặc `department_id: 9999` | `422` (`VALIDATION_ERROR`) |
+| TC-30 | Staff tạo ticket theo phòng ban | Gửi lần lượt `department_id` của mình và của phòng ban khác | Cùng phòng ban trả `201`, khác phòng ban trả `403` và không tạo ticket |
 
 ### 7.3. Quyền xem, Danh sách & Dashboard (`GET /api/tickets`, `GET /api/tickets/{ticket}`, `GET /api/tickets/dashboard`)
 | ID | Kịch bản | Đầu vào / Điều kiện | Kết quả mong đợi |
 |---|---|---|---|
 | TC-11 | Creator / Assignee xem chi tiết | `GET /api/tickets/{id}` bằng token creator hoặc assignee | `200`, trả chi tiết + `comments` + `histories` |
-| TC-12 | User khác xem trộm ticket | User thường không phải creator/assignee gọi `GET /api/tickets/{id}` | `403` (`FORBIDDEN`), không lộ dữ liệu ticket |
-| TC-13 | Danh sách lọc theo quyền | User thường / Staff khác phòng ban gọi `GET /api/tickets` | `200`, không hiện ticket ngoài quyền |
-| TC-14 | Staff khác phòng ban xem ticket | Staff dept 1 gọi `GET /api/tickets/{id_dept_2}` | `403` (`FORBIDDEN`) |
+| TC-12 | User active không liên quan xem chi tiết | Gọi `GET /api/tickets/{id}` | `200`, xem được chi tiết ticket |
+| TC-13 | Danh sách cho mọi user active | User thường hoặc Staff gọi `GET /api/tickets` | `200`, có ticket ở các phòng ban khác nhau |
+| TC-14 | Staff khác phòng ban xem ticket | Staff dept 1 gọi `GET /api/tickets/{id_dept_2}` | `200`, xem được chi tiết ticket |
 | TC-15 | Admin xem tất cả | Admin gọi `GET /api/tickets` và `GET /api/tickets/{id}` | `200`, xem được toàn bộ |
 | TC-16 | Dashboard toàn hệ thống | User `active` bất kỳ gọi `GET /api/tickets/dashboard` | `200`, trả thống kê toàn hệ thống |
 
@@ -479,22 +482,25 @@ Sử dụng Postman / Insomnia / `curl` với Base URL `http://127.0.0.1:8000/ap
 |---|---|---|---|
 | TC-17 | User thường hoặc Staff khác dept phân công | Gọi `PATCH /api/tickets/{id}/assign` | `403` (`FORBIDDEN`) |
 | TC-18 | Assignee `inactive` hoặc không tồn tại | `assignee_id` của `inactive@example.com` hoặc `9999` | `422` (`VALIDATION_ERROR`) |
-| TC-19 | Staff cùng dept / Admin phân công hợp lệ | `assignee_id` của user `active` | `200`, cập nhật `assignee_id` + tạo `ticket_histories` (`assigned`) |
+| TC-19 | Staff cùng phòng ban hoặc Admin phân công hợp lệ | `assignee_id` của user active cùng phòng ban với ticket | `200`, cập nhật `assignee_id` và ghi History `assigned` |
+| TC-29 | Người nhận ở phòng ban khác hoặc chưa có phòng ban | Admin hoặc Staff chọn người nhận active ngoài phòng ban của ticket | `403` (`FORBIDDEN`), assignee và History giữ nguyên |
 | TC-20 | Phân công ticket đã `closed` | Ticket đang ở `closed` | `422` (`TICKET_CLOSED`) |
 
 ### 7.5. Chuyển trạng thái (`PATCH /api/tickets/{ticket}/status`)
 | ID | Kịch bản | Đầu vào / Điều kiện | Kết quả mong đợi |
 |---|---|---|---|
 | TC-21 | User không có quyền đổi trạng thái | User ngoài gọi `PATCH /api/tickets/{id}/status` | `403` (`FORBIDDEN`) |
-| TC-22 | Chuyển đúng workflow | `open` → `in_progress` → `resolved` → `closed` (bởi creator / assignee / staff cùng dept / admin) | `200` mỗi bước, ghi `ticket_histories` (`status_changed`), sang `resolved` ghi `resolved_at` |
+| TC-22 | Chuyển đúng workflow | `open` → `in_progress` → `resolved` → `closed` bởi Admin, Staff cùng phòng ban hoặc user thường là creator / assignee | `200` mỗi bước, ghi `ticket_histories` (`status_changed`), sang `resolved` ghi `resolved_at` |
 | TC-23 | Nhảy bước hoặc đi ngược | `open` → `resolved`, `resolved` → `in_progress`, `closed` → `open` | `422` (`INVALID_STATUS_TRANSITION`), không đổi DB & không tạo history |
+| TC-31 | User thường đổi trạng thái ticket được giao | Dùng cùng token để đổi trạng thái ticket được giao và ticket không liên quan | Ticket được giao trả `200` và ghi History. Ticket không liên quan trả `403` |
+| TC-32 | Staff khác phòng ban đổi trạng thái ticket cũ do mình tạo hoặc từng được giao | Gọi `PATCH /api/tickets/{id}/status` | `403`, trạng thái và History giữ nguyên |
 
 ### 7.6. Comment (`POST /api/tickets/{ticket}/comments`) & Notification Queue
 | ID | Kịch bản | Đầu vào / Điều kiện | Kết quả mong đợi |
 |---|---|---|---|
-| TC-24 | User không có quyền comment | User ngoài comment (kể cả trên ticket `closed`) | `403` (`FORBIDDEN`) |
+| TC-24 | User inactive bị chặn comment | Gọi API comment bằng token cấp trước khi tài khoản bị chuyển sang inactive | `403` (`USER_INACTIVE`) |
 | TC-25 | Comment rỗng / toàn khoảng trắng | `content: "   "` | `422` (`VALIDATION_ERROR`) |
-| TC-26 | Comment hợp lệ trên ticket chưa đóng | Creator / Assignee / Staff cùng dept / Admin | `201`, lưu comment đã trim |
+| TC-26 | Comment hợp lệ trên ticket chưa đóng | User active bất kỳ, kể cả người ngoài phòng ban | `201`, lưu comment đã trim |
 | TC-27 | Comment trên ticket đã `closed` | User có quyền comment khi ticket `closed` | `422` (`TICKET_CLOSED`) |
 | TC-28 | Notification sau commit (Queue) | Sau TC-19 / TC-22 / TC-26 kiểm tra bảng `jobs`, chạy `php artisan queue:work --once` | Job được đẩy vào `jobs` và ghi log mail trong `storage/logs/laravel.log` |
 
@@ -524,17 +530,19 @@ Chạy `php artisan test` mỗi lần kiểm thử. Chỉ chạy lại `php arti
 
 ### Kết quả trước và sau thao tác
 
-Kết quả dưới đây được xác nhận bằng bộ test trên MySQL 8.4. Hai lần chạy liên tiếp trên cùng schema đều đạt **27 test, 404 assertions**. Sau khi chạy, database test vẫn có 9 migration đã áp dụng và 0 bản ghi trong các bảng users, departments, tickets, ticket_histories, comments và jobs.
+Kết quả dưới đây được xác nhận bằng bộ test trên MySQL 8.4. Hai lần chạy liên tiếp trên cùng schema đều đạt **30 test, 424 assertions**. Sau khi chạy, database test vẫn có 9 migration đã áp dụng và 0 bản ghi trong các bảng users, departments, tickets, ticket_histories, comments và jobs.
 
 | Kịch bản | Trước thao tác | Sau thao tác |
 |---|---|---|
 | Tạo ticket hợp lệ | Chưa có ticket tương ứng | HTTP 201, ticket ở `open`, creator là user đăng nhập và có History `created` |
 | Tạo ticket với dữ liệu sai | Ghi nhận số ticket và History hiện tại | HTTP 422, cả hai số lượng giữ nguyên |
-| Staff rồi Admin phân công | Assignee trống, chưa có History phân công | Assignee đổi hai lần, History ghi đúng giá trị cũ và mới cho mỗi lần |
+| Staff rồi Admin phân công | Assignee trống, chưa có History phân công | Chọn người nhận cùng phòng ban hai lần, History ghi đúng giá trị cũ và mới cho mỗi lần |
+| Admin chọn người nhận khác phòng ban | Ticket có assignee hợp lệ và 2 History phân công | HTTP 403, assignee và 2 bản ghi History giữ nguyên |
+| User được giao đổi trạng thái | Ticket được giao ở `open` | HTTP 200, ticket sang `in_progress` và ghi History với ID của người được giao |
 | Phân công bị từ chối | Assignee trống, chưa có History phân công | HTTP 403 hoặc 422 theo từng ca, assignee và History giữ nguyên |
 | Chuyển trạng thái hợp lệ | `open`, `resolved_at` rỗng, 0 History | Qua `in_progress`, `resolved`, `closed` có lần lượt 1, 2, 3 History. `resolved_at` được ghi khi sang `resolved` và giữ nguyên khi đóng |
 | Chuyển trạng thái sai | Ghi nhận trạng thái và toàn bộ bản ghi ticket | HTTP 422, ticket giữ nguyên và không thêm History |
-| Comment hợp lệ rồi bị từ chối | Ticket mở, 0 comment | Comment hợp lệ được lưu sau khi trim. Comment rỗng, trái quyền hoặc trên ticket đã đóng đều bị từ chối, số comment giữ ở 1 |
+| Comment hợp lệ rồi bị từ chối | Ticket mở, 0 comment | Comment hợp lệ được lưu sau khi trim. Comment rỗng, từ tài khoản inactive hoặc trên ticket đã đóng đều bị từ chối, số comment giữ ở 1 |
 | MySQL từ chối ghi History khi Resolve | `in_progress`, `resolved_at` rỗng, 0 History | MySQL báo lỗi khóa ngoại 1452. Ticket giữ nguyên, 0 History, 0 event và 0 job |
 | Commit transaction ngoài | Khi transaction còn mở, 0 event và 0 job | Sau commit có 3 event và 3 job, ticket đã Resolve và được phân công, lưu 2 History và 1 comment |
 | Rollback transaction ngoài | Khi transaction còn mở, 0 event và 0 job | Sau rollback ticket trở về `in_progress`, assignee và `resolved_at` rỗng, 0 History, 0 comment, 0 event và 0 job |

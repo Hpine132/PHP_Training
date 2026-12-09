@@ -15,8 +15,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
     Route::get('/tickets', [TicketController::class, 'index'])
         ->can('viewAny', Ticket::class);
 
-    Route::post('/tickets', [TicketController::class, 'store'])
-        ->can('create', Ticket::class);
+    Route::post('/tickets', [TicketController::class, 'store']);
 
     Route::get('/tickets/{ticket}', [TicketController::class, 'show'])
         ->whereNumber('ticket')

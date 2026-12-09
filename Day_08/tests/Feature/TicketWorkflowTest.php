@@ -126,41 +126,33 @@ class TicketWorkflowTest extends WorkflowDatabaseTestCase
         ];
     }
 
-    public function test_detail_and_list_are_scoped_by_role_and_ticket_relationship(): void
+    public function test_all_active_roles_can_view_tickets_across_departments(): void
     {
         $own = $this->ticket($this->creator);
-        $colleague = User::factory()->for($this->department)->create();
-        $assigned = $this->ticket($colleague);
-        $assigned->update(['assignee_id' => $this->creator->id]);
-        $sameDepartment = $this->ticket($colleague);
-        $outsideStaff = User::factory()->staff()->for($this->department())->create();
+        $otherDepartment = $this->department();
+        $outsideStaff = User::factory()->staff()->for($otherDepartment)->create();
         $outside = $this->ticket($outsideStaff);
-        $staff = User::factory()->staff()->for($this->department)->create();
+        $unrelatedUser = User::factory()->for($otherDepartment)->create();
         $admin = User::factory()->admin()->create();
 
-        foreach ([
-            [$this->creator, [$own, $assigned], [$sameDepartment, $outside]],
-            [$staff, [$own, $assigned, $sameDepartment], [$outside]],
-            [$outsideStaff, [$outside], [$own, $assigned, $sameDepartment]],
-            [$admin, [$own, $assigned, $sameDepartment, $outside], []],
-        ] as [$actor, $allowed, $denied]) {
+        foreach ([$this->creator, $unrelatedUser, $outsideStaff, $admin] as $actor) {
             Sanctum::actingAs($actor);
             $list = $this->getJson('/api/tickets')->assertOk();
             $ids = array_column($list->json('data'), 'id');
 
-            foreach ($allowed as $ticket) {
+            foreach ([$own, $outside] as $ticket) {
                 self::assertContains($ticket->id, $ids);
                 $this->getJson("/api/tickets/{$ticket->id}")->assertOk()
                     ->assertJsonPath('data.id', $ticket->id)
                     ->assertJsonStructure(['data' => ['comments', 'histories']]);
             }
-
-            foreach ($denied as $ticket) {
-                self::assertNotContains($ticket->id, $ids);
-                $this->getJson("/api/tickets/{$ticket->id}")->assertForbidden()
-                    ->assertJsonPath('error_code', 'FORBIDDEN')->assertJsonMissingPath('data');
-            }
         }
+
+        Sanctum::actingAs(User::factory()->inactive()->admin()->create());
+        $this->getJson('/api/tickets')->assertForbidden()
+            ->assertJsonPath('error_code', 'USER_INACTIVE')->assertJsonMissingPath('data');
+        $this->getJson("/api/tickets/{$own->id}")->assertForbidden()
+            ->assertJsonPath('error_code', 'USER_INACTIVE')->assertJsonMissingPath('data');
 
         Sanctum::actingAs($this->creator);
         $this->getJson('/api/tickets/dashboard')->assertOk()
@@ -168,14 +160,65 @@ class TicketWorkflowTest extends WorkflowDatabaseTestCase
             ->assertJsonStructure(['data' => ['by_status', 'by_priority']]);
     }
 
-    public function test_staff_and_admin_assign_active_users_and_record_old_and_new_assignees(): void
+    public function test_staff_can_create_tickets_only_in_their_department(): void
+    {
+        $outside = $this->department();
+        $outsidePayload = array_replace($this->payload(), ['department_id' => $outside->id]);
+        $before = Ticket::count();
+
+        Sanctum::actingAs(User::factory()->staff()->create());
+        $this->postJson('/api/tickets', $this->payload())->assertForbidden()
+            ->assertJsonPath('error_code', 'FORBIDDEN');
+
+        Sanctum::actingAs(User::factory()->staff()->for($this->department)->create());
+        $this->postJson('/api/tickets', $outsidePayload)->assertForbidden()
+            ->assertJsonPath('error_code', 'FORBIDDEN');
+        self::assertSame($before, Ticket::count());
+        $this->postJson('/api/tickets', $this->payload())->assertCreated()
+            ->assertJsonPath('data.department.id', $this->department->id);
+
+        Sanctum::actingAs(User::factory()->admin()->for($this->department)->create());
+        $this->postJson('/api/tickets', $outsidePayload)->assertCreated()
+            ->assertJsonPath('data.department.id', $outside->id);
+    }
+
+    public function test_outside_staff_can_only_read_and_comment_even_when_assigned_or_creator(): void
+    {
+        $outsideStaff = User::factory()->staff()->for($this->department())->create();
+        $ticket = $this->ticket($this->creator);
+        $ticket->update(['assignee_id' => $outsideStaff->id]);
+        $legacyTicket = $this->ticket($outsideStaff);
+        $legacyTicket->update(['department_id' => $this->department->id]);
+
+        Sanctum::actingAs($outsideStaff);
+        foreach ([$ticket, $legacyTicket] as $outsideTicket) {
+            $path = "/api/tickets/{$outsideTicket->id}";
+            $this->getJson($path)->assertOk();
+            $this->postJson("$path/comments", ['content' => 'Additional information'])->assertCreated();
+            $this->patchJson("$path/status", ['status' => 'in_progress'])->assertForbidden()
+                ->assertJsonPath('error_code', 'FORBIDDEN');
+            $this->patchJson("$path/assign", ['assignee_id' => $this->creator->id])->assertForbidden()
+                ->assertJsonPath('error_code', 'FORBIDDEN');
+            self::assertSame(TicketStatus::OPEN, $outsideTicket->fresh()->status);
+            self::assertSame(0, $outsideTicket->histories()->count());
+        }
+
+        Sanctum::actingAs(User::factory()->staff()->for($this->department)->create());
+        $this->patchJson("/api/tickets/{$ticket->id}/status", ['status' => 'in_progress'])->assertOk()
+            ->assertJsonPath('data.status', 'in_progress');
+    }
+
+    public function test_staff_and_admin_assign_to_users_in_the_tickets_department(): void
     {
         $ticket = $this->ticket($this->creator);
         $staff = User::factory()->staff()->for($this->department)->create();
-        $admin = User::factory()->admin()->create();
-        $assignee = User::factory()->create();
+        $outsideDepartment = $this->department();
+        $admin = User::factory()->admin()->for($outsideDepartment)->create();
+        $assignee = User::factory()->for($this->department)->create();
+        $replacement = User::factory()->for($this->department)->create();
+        $outside = User::factory()->for($outsideDepartment)->create();
 
-        foreach ([[$staff, $assignee, null], [$admin, $staff, (string) $assignee->id]] as [$actor, $target, $previous]) {
+        foreach ([[$staff, $assignee, null], [$admin, $replacement, (string) $assignee->id]] as [$actor, $target, $previous]) {
             Sanctum::actingAs($actor);
             $this->patchJson("/api/tickets/{$ticket->id}/assign", ['assignee_id' => $target->id])
                 ->assertOk()->assertJsonPath('data.assignee_id', $target->id);
@@ -185,8 +228,13 @@ class TicketWorkflowTest extends WorkflowDatabaseTestCase
             ]);
         }
 
+        Sanctum::actingAs($admin);
+        foreach ([$outside, User::factory()->create()] as $invalidAssignee) {
+            $this->patchJson("/api/tickets/{$ticket->id}/assign", ['assignee_id' => $invalidAssignee->id])
+                ->assertForbidden()->assertJsonPath('error_code', 'FORBIDDEN');
+        }
         self::assertSame(2, $ticket->histories()->count());
-        self::assertSame($staff->id, $ticket->fresh()->assignee_id);
+        self::assertSame($replacement->id, $ticket->fresh()->assignee_id);
     }
 
     public function test_assignment_rejects_unauthorized_actors_and_invalid_assignees(): void
@@ -204,6 +252,11 @@ class TicketWorkflowTest extends WorkflowDatabaseTestCase
         }
 
         Sanctum::actingAs($staff);
+        $this->patchJson($path, ['assignee_id' => $outsideStaff->id])->assertForbidden()
+            ->assertJsonPath('error_code', 'FORBIDDEN');
+        $withoutDepartment = User::factory()->create();
+        $this->patchJson($path, ['assignee_id' => $withoutDepartment->id])->assertForbidden()
+            ->assertJsonPath('error_code', 'FORBIDDEN');
         foreach ([null, PHP_INT_MAX, $inactive->id] as $id) {
             $this->patchJson($path, ['assignee_id' => $id])->assertUnprocessable()
                 ->assertJsonPath('error_code', 'VALIDATION_ERROR')->assertJsonStructure(['errors' => ['assignee_id']]);
@@ -266,6 +319,29 @@ class TicketWorkflowTest extends WorkflowDatabaseTestCase
         }
     }
 
+    public function test_regular_assignee_can_change_status_on_the_ticket_assigned_to_them(): void
+    {
+        $ticket = $this->ticket($this->creator);
+        $unassigned = $this->ticket($this->creator);
+        $admin = User::factory()->admin()->create();
+        $assignee = User::factory()->for($this->department)->create();
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/tickets/{$ticket->id}/assign", ['assignee_id' => $assignee->id])->assertOk();
+
+        Sanctum::actingAs($assignee);
+        $this->patchJson("/api/tickets/{$ticket->id}/status", ['status' => 'in_progress'])
+            ->assertOk()->assertJsonPath('data.status', 'in_progress');
+        $this->assertDatabaseHas('ticket_histories', [
+            'ticket_id' => $ticket->id, 'user_id' => $assignee->id, 'action' => 'status_changed',
+            'old_value' => 'open', 'new_value' => 'in_progress',
+        ]);
+
+        $this->patchJson("/api/tickets/{$unassigned->id}/status", ['status' => 'in_progress'])
+            ->assertForbidden()->assertJsonPath('error_code', 'FORBIDDEN');
+        self::assertSame(TicketStatus::OPEN, $unassigned->fresh()->status);
+    }
+
     public function test_status_validation_and_authorization_are_enforced_by_the_api(): void
     {
         $ticket = $this->ticket($this->creator);
@@ -284,31 +360,34 @@ class TicketWorkflowTest extends WorkflowDatabaseTestCase
         self::assertSame(0, $ticket->histories()->count());
     }
 
-    public function test_comment_requires_content_access_and_an_open_workflow(): void
+    public function test_any_active_user_can_comment_with_content_on_a_ticket_that_is_not_closed(): void
     {
         $ticket = $this->ticket($this->creator);
         $path = "/api/tickets/{$ticket->id}/comments";
-        $outsider = User::factory()->create();
+        $outsider = User::factory()->for($this->department())->create();
+
+        $this->postJson($path, ['content' => 'Guest comment'])->assertUnauthorized()
+            ->assertJsonPath('error_code', 'UNAUTHENTICATED');
+
+        Sanctum::actingAs(User::factory()->inactive()->create());
+        $this->postJson($path, ['content' => 'Inactive user comment'])->assertForbidden()
+            ->assertJsonPath('error_code', 'USER_INACTIVE')->assertJsonMissingPath('data');
 
         Sanctum::actingAs($outsider);
-        $this->postJson($path, ['content' => 'Unauthorised comment'])->assertForbidden()
-            ->assertJsonPath('error_code', 'FORBIDDEN')->assertJsonMissingPath('data');
-
-        Sanctum::actingAs($this->creator);
         $this->postJson($path, ['content' => '   '])->assertUnprocessable()
             ->assertJsonPath('error_code', 'VALIDATION_ERROR')->assertJsonStructure(['errors' => ['content']]);
         self::assertSame(0, $ticket->comments()->count());
         $this->postJson($path, ['content' => '  Added context  '])->assertCreated()
             ->assertJsonPath('data.content', 'Added context');
         $this->assertDatabaseHas('comments', [
-            'ticket_id' => $ticket->id, 'user_id' => $this->creator->id, 'content' => 'Added context',
+            'ticket_id' => $ticket->id, 'user_id' => $outsider->id, 'content' => 'Added context',
         ]);
 
         $ticket->update(['status' => TicketStatus::CLOSED]);
         $this->postJson($path, ['content' => 'Closed ticket'])->assertUnprocessable()
             ->assertJsonPath('error_code', 'TICKET_CLOSED');
-        Sanctum::actingAs($outsider);
-        $this->postJson($path, ['content' => '   '])->assertForbidden()->assertJsonPath('error_code', 'FORBIDDEN');
+        Sanctum::actingAs(User::factory()->inactive()->create());
+        $this->postJson($path, ['content' => '   '])->assertForbidden()->assertJsonPath('error_code', 'USER_INACTIVE');
         self::assertSame(1, $ticket->comments()->count());
     }
 }

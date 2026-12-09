@@ -1,47 +1,105 @@
-# Helpdesk Ticket API (Day 08)
+# Helpdesk Ticket Workflow API (Day 08)
 
-Dự án API quản lý Ticket Helpdesk, khởi tạo từ base **Day_07**, dùng cho nhánh `feat/day-08-ticketWorkflow`.
-
-Nền tảng hiện tại (Day_07): Laravel 13, quan hệ Eloquent, lọc & phân trang trên tập dữ liệu lớn (10.000+ tickets), thống kê tại database và xử lý **N+1 Query** bằng Eager Loading. Phần Ticket Workflow sẽ được bổ sung trên codebase này.
+Dự án REST API quản lý **Ticket Helpdesk Workflow** xây dựng trên Laravel 13, tập trung vào việc tách bạch rõ ràng giữa **Validation**, **Authorization** và **Business Logic**, đảm bảo tính nhất quán dữ liệu bằng DB Transaction.
 
 ---
 
 ## 1. Công nghệ & Yêu cầu môi trường
 
-- **PHP:** `>= 8.3` (đang chạy kiểm thử trên PHP 8.6 với `pdo_mysql`)
-- **Framework:** Laravel 13 
+- **PHP:** `>= 8.3`
+- **Framework:** Laravel 13
+- **Authentication:** Laravel Sanctum (Personal Access Token — Bearer)
 - **Database:** MySQL / MariaDB
 
 ---
 
-## 2. Cấu trúc Database & Relationships
+## 2. Kiến trúc phân tách lớp
 
-### Các bảng & Khóa ngoại
-- `departments`: `id`, `name`, `code` (unique), `description`, timestamps
-- `users`: bổ sung `department_id` -> `departments.id` (`nullOnDelete`)
-- `tickets`: `id`, `title`, `description`, `status` (default `open`), `priority` (default `medium`), `creator_id` -> `users.id` (`cascadeOnDelete`), `assignee_id` -> `users.id` (`nullOnDelete`), `department_id` -> `departments.id` (`cascadeOnDelete`), timestamps
-- `comments`: `id`, `ticket_id` -> `tickets.id` (`cascadeOnDelete`), `user_id` -> `users.id` (`cascadeOnDelete`), `content`, timestamps
-- `ticket_histories`: `id`, `ticket_id` -> `tickets.id` (`cascadeOnDelete`), `user_id` -> `users.id` (`nullOnDelete`), `action`, `field`, `old_value`, `new_value`, timestamps
-
-### Index tối ưu trên bảng `tickets`
-Được định nghĩa trong `database/migrations/2026_12_07_092938_add_indexes_to_tickets_table.php`:
-- `tickets_status_priority_created_id_index` (`status`, `priority`, `created_at`, `id`): tối ưu lọc theo `status`/`priority` kết hợp sắp xếp mới nhất và `GROUP BY status`.
-- `tickets_priority_index` (`priority`): tối ưu lọc theo `priority` đơn lẻ và `GROUP BY priority`.
-- `tickets_created_id_index` (`created_at`, `id`): tối ưu danh sách mặc định `ORDER BY created_at DESC, id DESC`.
-
-### Eloquent Models & Enums
-- **Enums:**
-  - `App\Enums\TicketStatus`: `open`, `in_progress`, `resolved`, `closed`
-  - `App\Enums\TicketPriority`: `low`, `medium`, `high`
-- **Relationships:**
-  - `Ticket`: `belongsTo(User, 'creator_id')`, `belongsTo(User, 'assignee_id')`, `belongsTo(Department)`, `hasMany(Comment)`, `hasMany(TicketHistory)`
-  - `User`: `belongsTo(Department)`, `hasMany(Ticket, 'creator_id')`, `hasMany(Ticket, 'assignee_id')`
-  - `Department`: `hasMany(User)`, `hasMany(Ticket)`
-  - `Comment` & `TicketHistory`: `belongsTo(Ticket)`, `belongsTo(User)`
+| Tầng | Thành phần | Trách nhiệm |
+|---|---|---|
+| **Auth & Active Check** | `AuthController`, `EnsureUserIsActive` | Đăng nhập/xuất bằng Sanctum token; chặn tài khoản `inactive` ở cả lúc login lẫn khi dùng token cũ |
+| **Validation** | `StoreTicketRequest`, `AssignTicketRequest`, `ChangeTicketStatusRequest`, `StoreCommentRequest`, `LoginRequest` | Chuẩn hóa và kiểm tra định dạng/ràng buộc dữ liệu đầu vào
+| **Authorization** | `TicketPolicy`, route middleware `can:...`, `Ticket::scopeAccessibleBy()` | Kiểm tra quyền theo vai trò
+| **Business Logic** | `TicketService`, `TicketStatus` | Thực thi quy tắc workflow, khóa dòng `lockForUpdate()`, bọc `DB::transaction`, cập nhật `resolved_at`, ghi `ticket_histories` |
+| **Response & Exception** | `ApiResponse`, `ApiExceptionHandler`, `BusinessException` | Chuẩn hóa toàn bộ JSON response thành công & lỗi (`401`, `403`, `404`, `422`) |
+| **Async Notification** | `TicketAssigned`, `TicketStatusChanged`, `TicketCommented`, `SendTicketNotification` (`ShouldQueue`), `TicketWorkflowNotification` | Chỉ dispatch event sau khi DB transaction commit xong; listener chạy qua Queue |
 
 ---
 
-## 3. Cài đặt & Khởi chạy
+## 3. Cấu trúc Database
+
+### Các bảng chính
+- `departments`: `id`, `name`, `code` (unique), `description`, timestamps
+- `users`: `id`, `department_id` (`nullOnDelete`), `name`, `email` (unique), `password`, `role` (`user` | `staff` | `admin`), `status` (`active` | `inactive`), timestamps
+- `tickets`: `id`, `title`, `description`, `status` (mặc định `open`), `priority` (mặc định `medium`), `creator_id`, `assignee_id` (`nullOnDelete`), `department_id`, `resolved_at` (nullable), timestamps
+  - Index tối ưu: `(status, priority, created_at, id)`, `(priority)`, `(created_at, id)`
+- `comments`: `id`, `ticket_id`, `user_id`, `content`, timestamps
+- `ticket_histories`: `id`, `ticket_id`, `user_id` (`nullOnDelete`), `action`, `field`, `old_value`, `new_value`, timestamps
+- `personal_access_tokens`: lưu token Sanctum
+- `jobs`: hàng đợi xử lý bất đồng bộ (`QUEUE_CONNECTION=database`)
+
+---
+
+## 4. Business Rules
+### 4.1. Tài khoản & Xác thực
+- User có trạng thái `active` hoặc `inactive`.
+- Chỉ user `active` mới được đăng nhập (`POST /api/login`) và nhận Sanctum Bearer token.
+- User `inactive` bị chặn đăng nhập (`403 USER_INACTIVE`); nếu tài khoản bị chuyển sang `inactive` sau khi đã có token, mọi request tiếp theo dùng token cũ đều bị middleware `active` chặn ngay với `403 USER_INACTIVE`.
+
+### 4.2. Ma trận Phân quyền (Authorization)
+
+| Vai trò / Quan hệ với Ticket | Tạo Ticket | Xem List (`GET /tickets`) | Xem Chi tiết (`show`) | Phân công (`assign`) | Đổi trạng thái (`status`) | Comment | Dashboard |
+|---|---|---|---|---|---|---|---|
+| **`admin`** (`active`) | Có | Tất cả | Có | Có (mọi ticket) | Có | Có | Có |
+| **`staff` cùng department** (`active`) | Có | Dept của mình (+ tự tạo/được gán) | Có | Có | Có | Có | Có |
+| **`staff` khác department** (`active`) | Có | Không thấy ticket dept khác | `403` | `403` | `403` | `403` | Có |
+| **`user` là `creator` hoặc `assignee`** (`active`) | Có | Chỉ ticket mình tạo / được gán | Có | `403` | Có | Có | Có |
+| **`user` không liên quan** (`active`) | Có | Không thấy ticket người khác | `403` | `403` | `403` | `403` | Có |
+| **User `inactive`** | `403` | `403` | `403` | `403` | `403` | `403` | `403` |
+
+- Truy cập trái quyền luôn trả `403 FORBIDDEN` và **không** trả bất kỳ dữ liệu nào của ticket.
+- `GET /api/tickets/dashboard` cho phép mọi user `active` đã đăng nhập xem thống kê toàn hệ thống.
+
+### 4.3. Tạo Ticket (`POST /api/tickets`)
+- `title`: bắt buộc, sau `trim` không được rỗng, tối đa `200` ký tự.
+- `description`: bắt buộc, sau `trim` tối thiểu `20` ký tự.
+- `priority`: chuẩn hóa `strtolower()`, chỉ chấp nhận `low`, `medium`, `high`.
+- `department_id`: bắt buộc, phải tồn tại trong bảng `departments`.
+- `creator_id`: luôn lấy từ user đang đăng nhập (không nhận từ payload để tránh giả mạo).
+- Ticket mới mặc định có `status = open` và tự động ghi 1 bản ghi `ticket_histories` (`action = created`, `field = status`, `new_value = open`) trong cùng transaction.
+
+### 4.4. Phân công Ticket (`PATCH /api/tickets/{ticket}/assign`)
+- Chỉ `admin` hoặc `staff` cùng `department_id` với ticket mới được phân công (`user` thường hoặc `staff` khác department → `403 FORBIDDEN`).
+- `assignee_id` bắt buộc tồn tại trong bảng `users` và phải có `status = active`.
+- Không cho phép phân công khi ticket đã ở trạng thái `closed` (`422 TICKET_CLOSED`).
+- Khi hợp lệ: cập nhật `assignee_id`, ghi `ticket_histories` (`action = assigned`, `field = assignee_id`, `old_value`, `new_value`) trong cùng transaction, sau đó dispatch `TicketAssigned`.
+
+### 4.5. Chuyển trạng thái (`PATCH /api/tickets/{ticket}/status`)
+- Chỉ cho phép chuyển đổi một chiều theo đúng workflow:
+  `open` → `in_progress` → `resolved` → `closed`
+- Mọi chuyển đổi khác (nhảy cóc `open -> resolved`, đi ngược `resolved -> in_progress`, giữ nguyên trạng thái, hoặc chuyển từ `closed`) đều bị từ chối với `422 INVALID_STATUS_TRANSITION`.
+- Mọi user có quyền truy cập ticket (`creator`, `assignee`, `staff` cùng department, `admin`) đều được đổi trạng thái.
+- Khi chuyển sang `resolved`: tự động ghi nhận `resolved_at = now()`.
+- Không tồn tại endpoint sửa tự do cột `status`, đảm bảo không thể bỏ qua quy tắc chuyển trạng thái qua API.
+- **Tính nhất quán dữ liệu:** dùng `DB::transaction` kết hợp khóa dòng `lockForUpdate()` để đọc trạng thái mới nhất, cập nhật `tickets` và tạo `ticket_histories` (`action = status_changed`, `field = status`, `old_value`, `new_value`) trong cùng transaction; nếu tạo history thất bại sẽ rollback toàn bộ.
+
+### 4.6. Comment (`POST /api/tickets/{ticket}/comments`)
+- Chỉ user có quyền truy cập ticket mới được comment (`403 FORBIDDEN` nếu trái quyền).
+- `content`: bắt buộc, không được rỗng sau `trim()`.
+- Không cho phép comment khi ticket đã `closed` (`422 TICKET_CLOSED`).
+- Lưu comment thành công sẽ dispatch `TicketCommented`.
+
+### 4.7. Thứ tự kiểm tra lỗi & Xử lý Notification sau commit
+- **Thứ tự ưu tiên kiểm tra mỗi request:**
+  1. **Authentication (`401` / `403 USER_INACTIVE`)**: kiểm tra token Sanctum và trạng thái `active`.
+  2. **Authorization (`403 FORBIDDEN`)**: kiểm tra `TicketPolicy` trước khi validate hoặc kiểm tra rule nghiệp vụ (ví dụ user không có quyền comment vào ticket `closed` sẽ nhận `403`, không phải `422`).
+  3. **Validation (`422 VALIDATION_ERROR`)**: Form Request kiểm tra định dạng/ràng buộc input.
+  4. **Business Rule (`422`)**: Service kiểm tra state machine, ticket `closed`, tính hợp lệ nghiệp vụ.
+- **Notification sau khi commit:** không gửi email trực tiếp bên trong `DB::transaction`. Các event (`TicketAssigned`, `TicketStatusChanged`, `TicketCommented`) chỉ được dispatch sau khi transaction commit thành công và được xử lý bất đồng bộ qua Queue listener `SendTicketNotification` (`ShouldQueue`), gửi `TicketWorkflowNotification` tới `creator` / `assignee` đang `active` (loại trừ người vừa thực hiện thao tác).
+
+---
+
+## 5. Cài đặt & Khởi chạy
 
 ```bash
 # 1. Cài dependencies
@@ -52,183 +110,388 @@ cp .env.example .env
 php artisan key:generate
 ```
 
-Cập nhật cấu hình MySQL trong `.env`:
+Cấu hình MySQL trong `.env`:
 
 ```env
 DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
 DB_PORT=3306
-DB_DATABASE=helpdesk_day08
+DB_DATABASE=ticket_workflow
 DB_USERNAME=root
 DB_PASSWORD=your_password
+
+QUEUE_CONNECTION=database
+MAIL_MAILER=log
 ```
 
-Chạy migration và seed dữ liệu mẫu (`HelpdeskSeeder` tạo 8 departments, 100 users, 10.000 tickets, 10.000 comments, 10.000 ticket_histories):
+Chạy migration, seed dữ liệu mẫu và khởi chạy server:
 
 ```bash
 php artisan migrate --seed
 php artisan serve
 ```
 
----
-
-## 4. Tài liệu API
-
-### 4.1. Danh sách Ticket (Filter + Pagination)
-
-`GET /api/tickets`
-
-**Query Parameters:**
-
-| Tham số | Kiểu | Mô tả |
-| --- | --- | --- |
-| `status` | string | `open`, `in_progress`, `resolved`, `closed` |
-| `priority` | string | `low`, `medium`, `high` |
-| `assignee` | integer | ID của người được giao (`>= 1`) |
-| `keyword` | string | Tìm theo `title` hoặc `description` (tối đa 255 ký tự, đã escape wildcard `%`, `_`, `\`) |
-| `per_page` | integer | Số bản ghi mỗi trang (`1` – `100`, mặc định `15`) |
-| `page` | integer | Trang cần lấy |
-
-**Ví dụ Request:**
+*(Tùy chọn)* Chạy queue worker để xử lý gửi notification từ bảng `jobs` (với `MAIL_MAILER=log`, nội dung mail được ghi vào `storage/logs/laravel.log`):
 
 ```bash
-curl -H "Accept: application/json" \
-  "http://127.0.0.1:8000/api/tickets?status=open&priority=high&keyword=Timeout&per_page=2"
+php artisan queue:work
 ```
 
-**Ví dụ Response (`200 OK`):**
+### Tài khoản seed mặc định (`DatabaseSeeder`)
+Tất cả đều thuộc department `1` (`IT Support`), mật khẩu là `password`:
 
+| Email | Role | Status |
+|---|---|---|
+| `user@example.com` | `user` | `active` |
+| `staff@example.com` | `staff` | `active` |
+| `admin@example.com` | `admin` | `active` |
+| `inactive@example.com` | `user` | `inactive` |
+
+---
+
+## 6. Tài liệu API
+
+Base URL: `http://127.0.0.1:8000/api`  
+Headers chung:
+- `Accept: application/json`
+- `Content-Type: application/json` *(với POST/PATCH)*
+- `Authorization: Bearer <token>` *(với các route yêu cầu đăng nhập)*
+
+### Danh sách Endpoints
+
+| Method | Endpoint | Quyền truy cập | Mô tả |
+|---|---|---|---|
+| `POST` | `/api/login` | Public | Đăng nhập, trả Sanctum Bearer token (chặn `inactive`) |
+| `POST` | `/api/logout` | `auth:sanctum`, `active` | Thu hồi token hiện tại |
+| `GET` | `/api/tickets/dashboard` | `auth:sanctum`, `active` | Thống kê toàn hệ thống (`COUNT` + `GROUP BY`) |
+| `GET` | `/api/tickets` | `auth:sanctum`, `active`, `viewAny` | Danh sách ticket theo phạm vi quyền + filter + pagination |
+| `POST` | `/api/tickets` | `auth:sanctum`, `active`, `create` | Tạo ticket mới |
+| `GET` | `/api/tickets/{ticket}` | `auth:sanctum`, `active`, `view` | Chi tiết ticket kèm `comments` và `histories` |
+| `PATCH` | `/api/tickets/{ticket}/assign` | `auth:sanctum`, `active`, `assign` | Phân công ticket cho user `active` |
+| `PATCH` | `/api/tickets/{ticket}/status` | `auth:sanctum`, `active`, `changeStatus` | Chuyển trạng thái theo workflow |
+| `POST` | `/api/tickets/{ticket}/comments` | `auth:sanctum`, `active`, `comment` | Thêm bình luận vào ticket chưa đóng |
+
+### Định dạng JSON chuẩn (`ApiResponse`)
+
+**Thành công (`200` / `201`):**
 ```json
 {
+  "success": true,
+  "message": "Ticket created successfully.",
+  "data": { ... }
+}
+```
+*(Endpoint danh sách `GET /api/tickets` có thêm object `"meta"` gồm `current_page`, `per_page`, `has_more_pages`, `next_page_url`, `prev_page_url`.)*
+
+**Lỗi (`401` / `403` / `404` / `422`):**
+```json
+{
+  "success": false,
+  "message": "Cannot transition ticket status from [open] to [resolved].",
+  "error_code": "INVALID_STATUS_TRANSITION"
+}
+```
+
+| HTTP Status | `error_code` | Ý nghĩa |
+|---|---|---|
+| `401` | `UNAUTHENTICATED` | Thiếu hoặc sai Bearer token |
+| `401` | `INVALID_CREDENTIALS` | Sai email hoặc mật khẩu khi login |
+| `403` | `USER_INACTIVE` | Tài khoản đang ở trạng thái `inactive` |
+| `403` | `FORBIDDEN` | Không có quyền thực hiện thao tác / xem dữ liệu |
+| `404` | `NOT_FOUND` | Không tìm thấy tài nguyên |
+| `422` | `VALIDATION_ERROR` | Dữ liệu đầu vào sai (kèm object `errors`) |
+| `422` | `INVALID_STATUS_TRANSITION` | Chuyển trạng thái sai quy trình |
+| `422` | `TICKET_CLOSED` | Thao tác `assign` hoặc `comment` trên ticket đã `closed` |
+| `422` | `INACTIVE_ASSIGNEE` | Assignee không ở trạng thái `active` |
+| `422` | `EMPTY_COMMENT` | Nội dung comment rỗng khi gọi trực tiếp Service |
+
+### Ví dụ Request / Response
+
+#### 1. Đăng nhập (`POST /api/login`)
+**Request:**
+```json
+{
+  "email": "user@example.com",
+  "password": "password",
+  "device_name": "postman"
+}
+```
+**Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Logged in successfully.",
+  "data": {
+    "token": "1|xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "token_type": "Bearer",
+    "user": {
+      "id": 1,
+      "name": "Regular User",
+      "email": "user@example.com",
+      "role": "user",
+      "status": "active",
+      "department_id": 1
+    }
+  }
+}
+```
+**Response tài khoản bị khóa (`403 Forbidden`):**
+```json
+{
+  "success": false,
+  "message": "Your account is inactive.",
+  "error_code": "USER_INACTIVE"
+}
+```
+
+#### 2. Tạo Ticket (`POST /api/tickets`)
+**Request:**
+```json
+{
+  "title": "Printer on floor 3 is offline",
+  "description": "The shared network printer stops responding after 10 AM every day.",
+  "priority": "HIGH",
+  "department_id": 1
+}
+```
+**Response (`201 Created`):**
+```json
+{
+  "success": true,
+  "message": "Ticket created successfully.",
+  "data": {
+    "id": 1,
+    "title": "Printer on floor 3 is offline",
+    "description": "The shared network printer stops responding after 10 AM every day.",
+    "status": "open",
+    "priority": "high",
+    "creator": {
+      "id": 1,
+      "name": "Regular User"
+    },
+    "assignee_id": null,
+    "assignee": null,
+    "department": {
+      "id": 1,
+      "name": "IT Support",
+      "code": "IT"
+    },
+    "resolved_at": null,
+    "created_at": "2026-12-09T04:00:00.000000Z"
+  }
+}
+```
+**Response validation lỗi (`422 Unprocessable Entity`):**
+```json
+{
+  "success": false,
+  "message": "The description field must be at least 20 characters.",
+  "error_code": "VALIDATION_ERROR",
+  "errors": {
+    "description": [
+      "The description field must be at least 20 characters."
+    ]
+  }
+}
+```
+
+#### 3. Danh sách & Chi tiết Ticket (`GET /api/tickets`, `GET /api/tickets/{ticket}`)
+**Response danh sách (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Success",
   "data": [
     {
-      "id": 3888,
-      "title": "[Timeout] Iusto iste magnam id sit.",
-      "description": "Quidem veniam tempora tenetur voluptas beatae iste ipsum neque. Minus praesentium mollitia sed. Issue related to Timeout.",
+      "id": 1,
+      "title": "Printer on floor 3 is offline",
+      "description": "The shared network printer stops responding after 10 AM every day.",
       "status": "open",
       "priority": "high",
-      "creator": {
-        "id": 31,
-        "name": "Omari Weissnat"
-      },
-      "assignee_id": 36,
-      "department": {
-        "id": 8,
-        "name": "Security",
-        "code": "SEC"
-      },
-      "created_at": "2026-12-07T04:08:29.000000Z"
-    },
-    {
-      "id": 275,
-      "title": "[Timeout] In eos veritatis aliquam ut.",
-      "description": "Explicabo at a totam et nemo et totam. Cupiditate recusandae sint quidem cumque. Issue related to Timeout.",
-      "status": "open",
-      "priority": "high",
-      "creator": {
-        "id": 89,
-        "name": "Dr. Agnes Turcotte"
-      },
-      "assignee_id": 79,
-      "department": {
-        "id": 2,
-        "name": "Human Resources",
-        "code": "HR"
-      },
-      "created_at": "2026-12-06T18:08:29.000000Z"
+      "creator": { "id": 1, "name": "Regular User" },
+      "assignee_id": null,
+      "assignee": null,
+      "department": { "id": 1, "name": "IT Support", "code": "IT" },
+      "resolved_at": null,
+      "created_at": "2026-12-09T04:00:00.000000Z"
     }
   ],
-  "links": {
-    "first": "http://127.0.0.1:8000/api/tickets?page=1",
-    "last": null,
-    "prev": null,
-    "next": "http://127.0.0.1:8000/api/tickets?page=2"
-  },
   "meta": {
     "current_page": 1,
-    "current_page_url": "http://127.0.0.1:8000/api/tickets?page=1",
-    "from": 1,
-    "path": "http://127.0.0.1:8000/api/tickets",
-    "per_page": 2,
-    "to": 2
+    "per_page": 15,
+    "has_more_pages": false,
+    "next_page_url": null,
+    "prev_page_url": null
   }
 }
 ```
-
-### 4.2. Thống kê Dashboard
-
-`GET /api/tickets/dashboard`
-
-Tính toán trực tiếp tại MySQL bằng `COUNT(*)` và `GROUP BY` (không tải dữ liệu về PHP).
-
-**Ví dụ Response (`200 OK`):**
-
+**Response xem ticket trái quyền (`403 Forbidden`):**
 ```json
 {
+  "success": false,
+  "message": "This action is unauthorized.",
+  "error_code": "FORBIDDEN"
+}
+```
+
+#### 4. Phân công Ticket (`PATCH /api/tickets/{ticket}/assign`)
+**Request:**
+```json
+{
+  "assignee_id": 2
+}
+```
+**Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Ticket assigned successfully.",
   "data": {
-    "total_tickets": 10000,
-    "by_status": {
-      "open": 2504,
-      "in_progress": 2485,
-      "resolved": 2592,
-      "closed": 2419
-    },
-    "by_priority": {
-      "low": 3368,
-      "medium": 3263,
-      "high": 3369
-    }
+    "id": 1,
+    "title": "Printer on floor 3 is offline",
+    "description": "The shared network printer stops responding after 10 AM every day.",
+    "status": "open",
+    "priority": "high",
+    "creator": { "id": 1, "name": "Regular User" },
+    "assignee_id": 2,
+    "assignee": { "id": 2, "name": "Staff User" },
+    "department": { "id": 1, "name": "IT Support", "code": "IT" },
+    "resolved_at": null,
+    "created_at": "2026-12-09T04:00:00.000000Z"
   }
+}
+```
+
+#### 5. Chuyển trạng thái (`PATCH /api/tickets/{ticket}/status`)
+**Request (`in_progress` → `resolved`):**
+```json
+{
+  "status": "resolved"
+}
+```
+**Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Ticket status updated successfully.",
+  "data": {
+    "id": 1,
+    "title": "Printer on floor 3 is offline",
+    "description": "The shared network printer stops responding after 10 AM every day.",
+    "status": "resolved",
+    "priority": "high",
+    "creator": { "id": 1, "name": "Regular User" },
+    "assignee_id": 2,
+    "assignee": { "id": 2, "name": "Staff User" },
+    "department": { "id": 1, "name": "IT Support", "code": "IT" },
+    "resolved_at": "2026-12-09T04:10:00.000000Z",
+    "created_at": "2026-12-09T04:00:00.000000Z"
+  }
+}
+```
+**Response nhảy bước hoặc đi ngược (`422 Unprocessable Entity`):**
+```json
+{
+  "success": false,
+  "message": "Cannot transition ticket status from [open] to [resolved].",
+  "error_code": "INVALID_STATUS_TRANSITION"
+}
+```
+
+#### 6. Thêm Comment (`POST /api/tickets/{ticket}/comments`)
+**Request:**
+```json
+{
+  "content": "Investigating the issue now."
+}
+```
+**Response (`201 Created`):**
+```json
+{
+  "success": true,
+  "message": "Comment added successfully.",
+  "data": {
+    "id": 1,
+    "ticket_id": 1,
+    "content": "Investigating the issue now.",
+    "user": {
+      "id": 1,
+      "name": "Regular User"
+    },
+    "created_at": "2026-12-09T04:12:00.000000Z"
+  }
+}
+```
+**Response khi Ticket đã đóng (`422 Unprocessable Entity`):**
+```json
+{
+  "success": false,
+  "message": "Cannot comment on a closed ticket.",
+  "error_code": "TICKET_CLOSED"
 }
 ```
 
 ---
 
-## 5. Ghi nhận N+1 Query, Eager Loading
+## 7. Kịch bản Test Thủ Công (Manual Test Cases)
 
-### 5.1. Vấn đề N+1 và cách xử lý
-- **Nguyên nhân:** `TicketResource` truy cập `$this->creator` và `$this->department` cho từng ticket trong danh sách. Nếu `TicketService::getTickets()` chỉ gọi `simplePaginate()` mà không eager load, Eloquent sẽ lazy-load lặp lại `2N` câu SQL (`select * from users where id = ?` và `select * from departments where id = ?`) cho mỗi trang.
-- **Cách khắc phục:** Sử dụng `with()` giới hạn đúng cột cần thiết trong `app/Services/TicketService.php`:
-  ```php
-  Ticket::query()
-      ->with(['creator:id,name', 'department:id,name,code'])
-      ->filter($filters)
-      ->latest('created_at')
-      ->latest('id')
-      ->simplePaginate($perPage);
-  ```
-- **Giám sát ngoài môi trường production:** `app/Providers/AppServiceProvider.php` bật `Model::preventLazyLoading()` kèm `Model::handleLazyLoadingViolationUsing(...)` để ghi cảnh báo vào log nếu phát sinh lazy loading trên tập nhiều hơn 1 bản ghi.
+Sử dụng Postman / Insomnia / `curl` với Base URL `http://127.0.0.1:8000/api` và dữ liệu seed từ `DatabaseSeeder` (mật khẩu `password`).
 
-### 5.2. So sánh số Query trước & sau tối ưu (trên `10.000` tickets)
+### 7.1. Authentication (`POST /api/login`, `POST /api/logout`)
+| ID | Kịch bản | Đầu vào / Điều kiện | Kết quả mong đợi |
+|---|---|---|---|
+| TC-01 | Đăng nhập sai mật khẩu | `user@example.com` + mật khẩu sai | `401` (`INVALID_CREDENTIALS`) |
+| TC-02 | User `inactive` đăng nhập | `inactive@example.com` + `password` | `403` (`USER_INACTIVE`), không cấp token |
+| TC-03 | Đăng nhập thành công | `user@example.com`, `staff@example.com`, `admin@example.com` | `200`, nhận `data.token` |
+| TC-04 | Gọi API không có token | `GET /api/tickets` không có header `Authorization` | `401` (`UNAUTHENTICATED`) |
+| TC-05 | Token cũ của user bị chuyển `inactive` | Đổi `status = inactive` trong DB rồi gọi API bằng token cũ | `403` (`USER_INACTIVE`) |
+| TC-06 | Đăng xuất & dùng lại token | `POST /api/logout`, sau đó gọi lại `GET /api/tickets` | `200`, sau đó token cũ bị `401` (`UNAUTHENTICATED`) |
 
-| Endpoint | Trước (`N+1`) | Sau (`with()` + Index) |
-| --- | --- | --- |
-| `GET /api/tickets` (`per_page=15`) | **31 queries** (`33.89 ms` SQL / `76.87 ms` total) | **3 queries** (`4.31 ms` SQL / `43.48 ms` total) |
-| `GET /api/tickets?status=open&priority=high&keyword=Timeout` | **31 queries** (`19.57 ms` SQL / `32.63 ms` total) | **3 queries** (`1.48 ms` SQL / `8.00 ms` total) |
-| `GET /api/tickets?per_page=100` | **201 queries** (`66.97 ms` SQL / `111.66 ms` total) | **3 queries** (`2.47 ms` SQL / `15.03 ms` total) |
-| `GET /api/tickets/dashboard` | **2 queries** (`13.74 ms` SQL / `14.93 ms` total) | **2 queries** (`5.45 ms` SQL / `6.64 ms` total) |
+### 7.2. Tạo Ticket (`POST /api/tickets`)
+| ID | Kịch bản | Đầu vào / Điều kiện | Kết quả mong đợi |
+|---|---|---|---|
+| TC-07 | Tạo ticket hợp lệ | `title` <= 200, `description` >= 20, `priority: "HIGH"`, `department_id: 1` | `201`, `status = open`, `priority = high`, `creator.id` đúng user login, có `ticket_histories` (`created`) |
+| TC-08 | `title` rỗng hoặc > 200 ký tự | `title: "   "` hoặc chuỗi 201 ký tự | `422` (`VALIDATION_ERROR`) |
+| TC-09 | `description` < 20 ký tự | `description: "qua ngan"` hoặc toàn khoảng trắng | `422` (`VALIDATION_ERROR`) |
+| TC-10 | `priority` hoặc `department_id` sai | `priority: "urgent"` hoặc `department_id: 9999` | `422` (`VALIDATION_ERROR`) |
 
-### 5.3. Kết quả `EXPLAIN` (truy vấn lọc theo `status` + `priority`)
+### 7.3. Quyền xem, Danh sách & Dashboard (`GET /api/tickets`, `GET /api/tickets/{ticket}`, `GET /api/tickets/dashboard`)
+| ID | Kịch bản | Đầu vào / Điều kiện | Kết quả mong đợi |
+|---|---|---|---|
+| TC-11 | Creator / Assignee xem chi tiết | `GET /api/tickets/{id}` bằng token creator hoặc assignee | `200`, trả chi tiết + `comments` + `histories` |
+| TC-12 | User khác xem trộm ticket | User thường không phải creator/assignee gọi `GET /api/tickets/{id}` | `403` (`FORBIDDEN`), không lộ dữ liệu ticket |
+| TC-13 | Danh sách lọc theo quyền | User thường / Staff khác phòng ban gọi `GET /api/tickets` | `200`, không hiện ticket ngoài quyền |
+| TC-14 | Staff khác phòng ban xem ticket | Staff dept 1 gọi `GET /api/tickets/{id_dept_2}` | `403` (`FORBIDDEN`) |
+| TC-15 | Admin xem tất cả | Admin gọi `GET /api/tickets` và `GET /api/tickets/{id}` | `200`, xem được toàn bộ |
+| TC-16 | Dashboard toàn hệ thống | User `active` bất kỳ gọi `GET /api/tickets/dashboard` | `200`, trả thống kê toàn hệ thống |
 
-```sql
-EXPLAIN SELECT * FROM tickets
-WHERE status = 'open' AND priority = 'high'
-ORDER BY created_at DESC, id DESC
-LIMIT 16 OFFSET 0;
-```
+### 7.4. Phân công (`PATCH /api/tickets/{ticket}/assign`)
+| ID | Kịch bản | Đầu vào / Điều kiện | Kết quả mong đợi |
+|---|---|---|---|
+| TC-17 | User thường hoặc Staff khác dept phân công | Gọi `PATCH /api/tickets/{id}/assign` | `403` (`FORBIDDEN`) |
+| TC-18 | Assignee `inactive` hoặc không tồn tại | `assignee_id` của `inactive@example.com` hoặc `9999` | `422` (`VALIDATION_ERROR`) |
+| TC-19 | Staff cùng dept / Admin phân công hợp lệ | `assignee_id` của user `active` | `200`, cập nhật `assignee_id` + tạo `ticket_histories` (`assigned`) |
+| TC-20 | Phân công ticket đã `closed` | Ticket đang ở `closed` | `422` (`TICKET_CLOSED`) |
 
-- **Trước khi thêm index:** `type=ALL`, `key=NULL`, `rows=9898`, `filtered=1`, `Extra=Using where; Using filesort`
-- **Sau khi thêm index (`tickets_status_priority_created_id_index`):** `type=ref`, `key=tickets_status_priority_created_id_index`, `rows=842`, `filtered=100`, `Extra=Backward index scan`
-- **Nhận xét:** Nhờ composite index `(status, priority, created_at, id)`, MySQL thu hẹp phạm vi từ quét toàn bảng (`~9.898` dòng) xuống chỉ đọc đúng nhóm thỏa mãn điều kiện (`~842` dòng ước lượng, `filtered=100%`) và đọc ngược trực tiếp trên index để lấy 16 bản ghi mới nhất, loại bỏ hoàn toàn `Using filesort`.
+### 7.5. Chuyển trạng thái (`PATCH /api/tickets/{ticket}/status`)
+| ID | Kịch bản | Đầu vào / Điều kiện | Kết quả mong đợi |
+|---|---|---|---|
+| TC-21 | User không có quyền đổi trạng thái | User ngoài gọi `PATCH /api/tickets/{id}/status` | `403` (`FORBIDDEN`) |
+| TC-22 | Chuyển đúng workflow | `open` → `in_progress` → `resolved` → `closed` (bởi creator / assignee / staff cùng dept / admin) | `200` mỗi bước, ghi `ticket_histories` (`status_changed`), sang `resolved` ghi `resolved_at` |
+| TC-23 | Nhảy bước hoặc đi ngược | `open` → `resolved`, `resolved` → `in_progress`, `closed` → `open` | `422` (`INVALID_STATUS_TRANSITION`), không đổi DB & không tạo history |
+
+### 7.6. Comment (`POST /api/tickets/{ticket}/comments`) & Notification Queue
+| ID | Kịch bản | Đầu vào / Điều kiện | Kết quả mong đợi |
+|---|---|---|---|
+| TC-24 | User không có quyền comment | User ngoài comment (kể cả trên ticket `closed`) | `403` (`FORBIDDEN`) |
+| TC-25 | Comment rỗng / toàn khoảng trắng | `content: "   "` | `422` (`VALIDATION_ERROR`) |
+| TC-26 | Comment hợp lệ trên ticket chưa đóng | Creator / Assignee / Staff cùng dept / Admin | `201`, lưu comment đã trim |
+| TC-27 | Comment trên ticket đã `closed` | User có quyền comment khi ticket `closed` | `422` (`TICKET_CLOSED`) |
+| TC-28 | Notification sau commit (Queue) | Sau TC-19 / TC-22 / TC-26 kiểm tra bảng `jobs`, chạy `php artisan queue:work --once` | Job được đẩy vào `jobs` và ghi log mail trong `storage/logs/laravel.log` |
 
 ---
 
-## 6. Kiểm thử & Format code
-
+## 8. Format code (Laravel Pint)
 ```bash
-# Chạy PHPUnit
-php artisan test
-
-# Format code theo chuẩn Laravel Pint
-vendor/bin/pint --dirty --format agent
+./vendor/bin/pint --dirty
 ```

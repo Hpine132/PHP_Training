@@ -1,0 +1,58 @@
+# Dependencies & Composer
+/vendor
+/auth.json
+
+# Environment files
+.env
+.env.*
+!.env.example
+!.env.testing.example
+
+# Node & Vite build artifacts
+/node_modules
+/public/build
+/public/fonts-manifest.dev.json
+/public/hot
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Laravel storage & logs
+/public/storage
+/storage/*.key
+/storage/pail
+*.log
+
+# Testing & coverage
+/.phpunit.cache
+.phpunit.result.cache
+/coverage
+
+# IDEs & editors
+/.idea
+/.nova
+/.vscode
+/.zed
+.phpactor.json
+.phpstorm.meta.php
+_ide_helper.php
+_ide_helper_models.php
+
+# AI coding assistants
+/.codex
+/.cursor/
+# Bỏ comment bên dưới nếu không muốn commit cấu hình Claude/Boost lên Git:
+# /.claude
+# .mcp.json
+# AGENTS.md
+# CLAUDE.md
+# boost.json
+
+# Homestead
+Homestead.json
+Homestead.yaml
+
+# OS generated files
+.DS_Store
+Thumbs.db

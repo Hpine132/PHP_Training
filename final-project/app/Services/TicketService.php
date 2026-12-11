@@ -9,6 +9,7 @@ use App\Exceptions\TicketNotAssignedException;
 use App\Models\Ticket;
 use App\Models\TicketHistory;
 use App\Models\User;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
@@ -57,6 +58,28 @@ class TicketService
         });
 
         return $ticket->load(self::LIST_RELATIONS);
+    }
+
+    /**
+     * @param  array{title?: string, description?: string, priority?: string}  $data
+     */
+    public function updateTicket(Ticket $ticket, array $data, User $actor): Ticket
+    {
+        $updated = DB::transaction(function () use ($ticket, $data, $actor): Ticket {
+            $locked = $this->lockTicket($ticket);
+
+            Gate::forUser($actor)->authorize('update', $locked);
+
+            if ($locked->status === Ticket::STATUS_CLOSED) {
+                throw new TicketClosedException('update');
+            }
+
+            $locked->update(Arr::only($data, ['title', 'description', 'priority']));
+
+            return $locked;
+        });
+
+        return $updated->load(self::LIST_RELATIONS);
     }
 
     public function assignTicket(Ticket $ticket, int $assigneeId, User $actor): Ticket

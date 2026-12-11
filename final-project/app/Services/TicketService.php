@@ -7,9 +7,12 @@ use App\Exceptions\InvalidTicketTransitionException;
 use App\Exceptions\TicketClosedException;
 use App\Exceptions\TicketNotAssignedException;
 use App\Exceptions\TicketNotDeletableException;
+use App\Models\Comment;
 use App\Models\Ticket;
 use App\Models\TicketHistory;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -21,6 +24,67 @@ class TicketService
         'assignee:id,name',
         'department:id,name,code',
     ];
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    public function listTickets(array $filters, int $perPage): LengthAwarePaginator
+    {
+        return Ticket::query()
+            ->with(self::LIST_RELATIONS)
+            ->filter($filters)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate($perPage);
+    }
+
+    public function getTicketDetail(Ticket $ticket): Ticket
+    {
+        return $ticket->load([
+            ...self::LIST_RELATIONS,
+            'histories' => fn ($query) => $query->with('actor:id,name')->orderByDesc('id'),
+        ]);
+    }
+
+    /**
+     * @return Collection<int, Comment>
+     */
+    public function listComments(Ticket $ticket): Collection
+    {
+        return $ticket->comments()->with('user:id,name')->orderBy('id')->get();
+    }
+
+    /**
+     * @return array{total: int, by_status: array<string, int>, by_priority: array<string, int>}
+     */
+    public function getDashboardStats(): array
+    {
+        $byStatus = Ticket::query()
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $byPriority = Ticket::query()
+            ->selectRaw('priority, COUNT(*) as total')
+            ->groupBy('priority')
+            ->pluck('total', 'priority');
+
+        $statusStats = [];
+        foreach (Ticket::STATUSES as $status) {
+            $statusStats[$status] = (int) ($byStatus[$status] ?? 0);
+        }
+
+        $priorityStats = [];
+        foreach (Ticket::PRIORITIES as $priority) {
+            $priorityStats[$priority] = (int) ($byPriority[$priority] ?? 0);
+        }
+
+        return [
+            'total' => array_sum($statusStats),
+            'by_status' => $statusStats,
+            'by_priority' => $priorityStats,
+        ];
+    }
 
     /**
      * @param  array{title: string, description: string, priority: string, department_id: int, assignee_id?: int|null}  $data
@@ -182,6 +246,26 @@ class TicketService
         });
 
         return $changed->load(self::LIST_RELATIONS);
+    }
+
+    public function addComment(Ticket $ticket, User $author, string $content): Comment
+    {
+        $comment = DB::transaction(function () use ($ticket, $author, $content): Comment {
+            $locked = $this->lockTicket($ticket);
+
+            Gate::forUser($author)->authorize('comment', $locked);
+
+            if ($locked->status === Ticket::STATUS_CLOSED) {
+                throw new TicketClosedException('comment on');
+            }
+
+            return $locked->comments()->create([
+                'user_id' => $author->id,
+                'content' => trim($content),
+            ]);
+        });
+
+        return $comment->load('user:id,name');
     }
 
     private function lockTicket(Ticket $ticket): Ticket

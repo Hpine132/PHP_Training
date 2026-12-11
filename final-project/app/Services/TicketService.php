@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Exceptions\InvalidAssigneeException;
+use App\Exceptions\InvalidTicketTransitionException;
 use App\Exceptions\TicketClosedException;
+use App\Exceptions\TicketNotAssignedException;
 use App\Models\Ticket;
 use App\Models\TicketHistory;
 use App\Models\User;
@@ -90,6 +92,49 @@ class TicketService
         });
 
         return $assigned->load(self::LIST_RELATIONS);
+    }
+
+    public function changeStatus(Ticket $ticket, string $newStatus, User $actor): Ticket
+    {
+        $changed = DB::transaction(function () use ($ticket, $newStatus, $actor): Ticket {
+            $locked = $this->lockTicket($ticket);
+
+            Gate::forUser($actor)->authorize('changeStatus', $locked);
+
+            $oldStatus = $locked->status;
+
+            if ($oldStatus === Ticket::STATUS_CLOSED) {
+                throw new TicketClosedException('change the status of');
+            }
+
+            if (! $locked->canTransitionTo($newStatus)) {
+                throw new InvalidTicketTransitionException($oldStatus, $newStatus);
+            }
+
+            if ($locked->assignee_id === null) {
+                throw new TicketNotAssignedException();
+            }
+
+            $attributes = ['status' => $newStatus];
+
+            if ($newStatus === Ticket::STATUS_RESOLVED) {
+                $attributes['resolved_at'] = now();
+            }
+
+            $locked->update($attributes);
+
+            $this->recordHistory(
+                $locked,
+                $actor,
+                TicketHistory::ACTION_STATUS_CHANGED,
+                $oldStatus,
+                $newStatus,
+            );
+
+            return $locked;
+        });
+
+        return $changed->load(self::LIST_RELATIONS);
     }
 
     private function lockTicket(Ticket $ticket): Ticket

@@ -20,6 +20,18 @@ class Ticket extends Model
     public const PRIORITY_MEDIUM = 'medium';
     public const PRIORITY_HIGH = 'high';
 
+    /**
+     * Allowed status transitions: current status => list of next statuses.
+     *
+     * @var array<string, list<string>>
+     */
+    public const STATUS_TRANSITIONS = [
+        self::STATUS_OPEN => [self::STATUS_IN_PROGRESS],
+        self::STATUS_IN_PROGRESS => [self::STATUS_RESOLVED],
+        self::STATUS_RESOLVED => [self::STATUS_CLOSED],
+        self::STATUS_CLOSED => [],
+    ];
+
     protected $fillable = [
         'department_id',
         'creator_id',
@@ -39,6 +51,11 @@ class Ticket extends Model
         return [
             'resolved_at' => 'datetime',
         ];
+    }
+
+    public function canTransitionTo(string $nextStatus): bool
+    {
+        return in_array($nextStatus, self::STATUS_TRANSITIONS[$this->status] ?? [], true);
     }
 
     public function department(): BelongsTo

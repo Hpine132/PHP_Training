@@ -16,6 +16,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 
 class TicketService
 {
@@ -119,6 +120,8 @@ class TicketService
                 );
             }
 
+            Log::info('Ticket created.', ['ticket_id' => $ticket->id, 'creator_id' => $creator->id]);
+
             return $ticket;
         });
 
@@ -167,6 +170,8 @@ class TicketService
             );
 
             $locked->delete();
+
+            Log::info('Ticket deleted.', ['ticket_id' => $locked->id, 'actor_id' => $actor->id]);
         });
     }
 
@@ -198,6 +203,13 @@ class TicketService
                 $oldAssigneeId === null ? null : (string) $oldAssigneeId,
                 (string) $assigneeId,
             );
+
+            Log::info('Ticket assigned.', [
+                'ticket_id' => $locked->id,
+                'actor_id' => $actor->id,
+                'old_assignee_id' => $oldAssigneeId,
+                'new_assignee_id' => $assigneeId,
+            ]);
 
             return $locked;
         });
@@ -241,6 +253,13 @@ class TicketService
                 $oldStatus,
                 $newStatus,
             );
+
+            Log::info('Ticket status changed.', [
+                'ticket_id' => $locked->id,
+                'actor_id' => $actor->id,
+                'from' => $oldStatus,
+                'to' => $newStatus,
+            ]);
 
             return $locked;
         });

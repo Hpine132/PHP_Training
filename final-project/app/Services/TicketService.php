@@ -6,6 +6,7 @@ use App\Exceptions\InvalidAssigneeException;
 use App\Exceptions\InvalidTicketTransitionException;
 use App\Exceptions\TicketClosedException;
 use App\Exceptions\TicketNotAssignedException;
+use App\Exceptions\TicketNotDeletableException;
 use App\Models\Ticket;
 use App\Models\TicketHistory;
 use App\Models\User;
@@ -80,6 +81,29 @@ class TicketService
         });
 
         return $updated->load(self::LIST_RELATIONS);
+    }
+
+    public function deleteTicket(Ticket $ticket, User $actor): void
+    {
+        DB::transaction(function () use ($ticket, $actor): void {
+            $locked = $this->lockTicket($ticket);
+
+            Gate::forUser($actor)->authorize('delete', $locked);
+
+            if ($locked->status !== Ticket::STATUS_OPEN) {
+                throw new TicketNotDeletableException();
+            }
+
+            $this->recordHistory(
+                $locked,
+                $actor,
+                TicketHistory::ACTION_DELETED,
+                $locked->status,
+                null,
+            );
+
+            $locked->delete();
+        });
     }
 
     public function assignTicket(Ticket $ticket, int $assigneeId, User $actor): Ticket

@@ -1,0 +1,131 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\InvalidAssigneeException;
+use App\Exceptions\TicketClosedException;
+use App\Models\Ticket;
+use App\Models\TicketHistory;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+
+class TicketService
+{
+    private const LIST_RELATIONS = [
+        'creator:id,name',
+        'assignee:id,name',
+        'department:id,name,code',
+    ];
+
+    /**
+     * @param  array{title: string, description: string, priority: string, department_id: int, assignee_id?: int|null}  $data
+     */
+    public function createTicket(User $creator, array $data): Ticket
+    {
+        $departmentId = (int) $data['department_id'];
+        $assigneeId = isset($data['assignee_id']) ? (int) $data['assignee_id'] : null;
+
+        $ticket = DB::transaction(function () use ($creator, $data, $departmentId, $assigneeId): Ticket {
+            if ($assigneeId !== null) {
+                $this->lockAssignee($assigneeId, $departmentId);
+            }
+
+            $ticket = Ticket::query()->create([
+                'title' => $data['title'],
+                'description' => $data['description'],
+                'priority' => $data['priority'],
+                'status' => Ticket::STATUS_OPEN,
+                'department_id' => $departmentId,
+                'creator_id' => $creator->id,
+                'assignee_id' => $assigneeId,
+            ]);
+
+            if ($assigneeId !== null) {
+                $this->recordHistory(
+                    $ticket,
+                    $creator,
+                    TicketHistory::ACTION_ASSIGNED,
+                    null,
+                    (string) $assigneeId,
+                );
+            }
+
+            return $ticket;
+        });
+
+        return $ticket->load(self::LIST_RELATIONS);
+    }
+
+    public function assignTicket(Ticket $ticket, int $assigneeId, User $actor): Ticket
+    {
+        $assigned = DB::transaction(function () use ($ticket, $assigneeId, $actor): Ticket {
+            $locked = $this->lockTicket($ticket);
+
+            Gate::forUser($actor)->authorize('assign', $locked);
+
+            if ($locked->status === Ticket::STATUS_CLOSED) {
+                throw new TicketClosedException('assign');
+            }
+
+            if ((int) $locked->assignee_id === $assigneeId) {
+                return $locked;
+            }
+
+            $this->lockAssignee($assigneeId, (int) $locked->department_id);
+
+            $oldAssigneeId = $locked->assignee_id;
+
+            $locked->update(['assignee_id' => $assigneeId]);
+
+            $this->recordHistory(
+                $locked,
+                $actor,
+                TicketHistory::ACTION_ASSIGNED,
+                $oldAssigneeId === null ? null : (string) $oldAssigneeId,
+                (string) $assigneeId,
+            );
+
+            return $locked;
+        });
+
+        return $assigned->load(self::LIST_RELATIONS);
+    }
+
+    private function lockTicket(Ticket $ticket): Ticket
+    {
+        return Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+    }
+
+    private function lockAssignee(int $assigneeId, int $departmentId): User
+    {
+        $assignee = User::query()->whereKey($assigneeId)->lockForUpdate()->first();
+
+        if (
+            $assignee === null
+            || ! $assignee->isActive()
+            || (int) $assignee->department_id !== $departmentId
+        ) {
+            throw new InvalidAssigneeException();
+        }
+
+        return $assignee;
+    }
+
+    private function recordHistory(
+        Ticket $ticket,
+        User $actor,
+        string $action,
+        ?string $oldValue,
+        ?string $newValue,
+    ): TicketHistory {
+        return TicketHistory::query()->create([
+            'ticket_id' => $ticket->id,
+            'actor_id' => $actor->id,
+            'action' => $action,
+            'old_value' => $oldValue,
+            'new_value' => $newValue,
+            'created_at' => now(),
+        ]);
+    }
+}

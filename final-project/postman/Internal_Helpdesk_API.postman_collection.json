@@ -1,0 +1,518 @@
+{
+	"info": {
+		"_postman_id": "a7e9d4c1-6b2e-4f8a-9c3d-1e2f3a4b5c6d",
+		"name": "Internal Helpdesk Management API",
+		"description": "Postman Collection cho Internal Support / Helpdesk Management API (Laravel + Sanctum).\n\nTài khoản demo (mật khẩu `password`):\n- Admin: `admin@example.com`\n- IT Staff: `it.staff@example.com`\n- HR Staff: `hr.staff@example.com`\n- IT User: `it.user@example.com`\n- HR User: `hr.user@example.com`\n\nChạy request **Auth > Login** trước để tự động lưu `{{token}}` vào collection variable.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"auth": {
+		"type": "bearer",
+		"bearer": [
+			{
+				"key": "token",
+				"value": "{{token}}",
+				"type": "string"
+			}
+		]
+	},
+	"variable": [
+		{
+			"key": "base_url",
+			"value": "http://localhost:8000/api",
+			"type": "string"
+		},
+		{
+			"key": "token",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "ticket_id",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "department_id",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "assignee_id",
+			"value": "2",
+			"type": "string"
+		}
+	],
+	"item": [
+		{
+			"name": "Auth",
+			"item": [
+				{
+					"name": "Login",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    const json = pm.response.json();",
+									"    if (json.data && json.data.token) {",
+									"        pm.collectionVariables.set('token', json.data.token);",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "noauth"
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"email\": \"admin@example.com\",\n    \"password\": \"password\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/login",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"login"
+							]
+						},
+						"description": "Đăng nhập và nhận Bearer token (Sanctum). Tự động lưu `token` vào collection variable."
+					},
+					"response": []
+				},
+				{
+					"name": "Get Current User (/me)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/me",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"me"
+							]
+						},
+						"description": "Lấy thông tin người dùng hiện tại kèm department."
+					},
+					"response": []
+				},
+				{
+					"name": "Logout",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    pm.collectionVariables.set('token', '');",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/logout",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"logout"
+							]
+						},
+						"description": "Thu hồi access token hiện tại."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Dashboard",
+			"item": [
+				{
+					"name": "Ticket Statistics",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/dashboard/tickets",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"dashboard",
+								"tickets"
+							]
+						},
+						"description": "Thống kê tổng số ticket theo `status` và `priority`."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Tickets",
+			"item": [
+				{
+					"name": "List Tickets (Search, Filter, Pagination)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/tickets?page=1&per_page=15",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"tickets"
+							],
+							"query": [
+								{
+									"key": "keyword",
+									"value": "VPN",
+									"description": "Tìm theo title hoặc description (tối đa 200 ký tự)",
+									"disabled": true
+								},
+								{
+									"key": "status",
+									"value": "open",
+									"description": "open | in_progress | resolved | closed",
+									"disabled": true
+								},
+								{
+									"key": "priority",
+									"value": "high",
+									"description": "low | medium | high",
+									"disabled": true
+								},
+								{
+									"key": "assignee_id",
+									"value": "{{assignee_id}}",
+									"disabled": true
+								},
+								{
+									"key": "department_id",
+									"value": "{{department_id}}",
+									"disabled": true
+								},
+								{
+									"key": "page",
+									"value": "1"
+								},
+								{
+									"key": "per_page",
+									"value": "15",
+									"description": "1..100 (mặc định 15)"
+								}
+							]
+						},
+						"description": "Danh sách ticket có phân trang, tìm kiếm theo keyword và lọc theo status, priority, assignee_id, department_id."
+					},
+					"response": []
+				},
+				{
+					"name": "Create Ticket",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    const json = pm.response.json();",
+									"    if (json.data && json.data.id) {",
+									"        pm.collectionVariables.set('ticket_id', String(json.data.id));",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"title\": \"Không kết nối được VPN công ty\",\n    \"description\": \"Khi đăng nhập VPN từ nhà bị báo lỗi timeout sau 30 giây, cần IT hỗ trợ kiểm tra tài khoản.\",\n    \"priority\": \"high\",\n    \"department_id\": 1\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/tickets",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"tickets"
+							]
+						},
+						"description": "Tạo ticket mới (`description` >= 20 ký tự; `priority`: `low|medium|high`; `assignee_id` không bắt buộc, nếu có phải là user `active` cùng department)."
+					},
+					"response": []
+				},
+				{
+					"name": "Get Ticket Detail",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/tickets/{{ticket_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"tickets",
+								"{{ticket_id}}"
+							]
+						},
+						"description": "Xem chi tiết ticket kèm lịch sử thay đổi (`histories`)."
+					},
+					"response": []
+				},
+				{
+					"name": "Update Ticket",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"title\": \"Không kết nối được VPN công ty (khẩn cấp)\",\n    \"priority\": \"high\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/tickets/{{ticket_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"tickets",
+								"{{ticket_id}}"
+							]
+						},
+						"description": "Cập nhật `title`, `description`, `priority` (ít nhất 1 trường; không cho sửa khi ticket đã `closed`)."
+					},
+					"response": []
+				},
+				{
+					"name": "Delete Ticket (Admin only, open only)",
+					"request": {
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/tickets/{{ticket_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"tickets",
+								"{{ticket_id}}"
+							]
+						},
+						"description": "Xóa mềm ticket. Chỉ `admin` được xóa và chỉ khi ticket ở trạng thái `open`."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Workflow & Assignment",
+			"item": [
+				{
+					"name": "Assign Ticket",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"assignee_id\": {{assignee_id}}\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/tickets/{{ticket_id}}/assignment",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"tickets",
+								"{{ticket_id}}",
+								"assignment"
+							]
+						},
+						"description": "Phân công người xử lý (`admin` hoặc `staff` cùng department). Người được gán phải `active` và cùng department với ticket."
+					},
+					"response": []
+				},
+				{
+					"name": "Change Ticket Status",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"status\": \"in_progress\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/tickets/{{ticket_id}}/status",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"tickets",
+								"{{ticket_id}}",
+								"status"
+							]
+						},
+						"description": "Chuyển trạng thái theo workflow: `open -> in_progress -> resolved -> closed`. Yêu cầu ticket đã có `assignee_id`."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Comments",
+			"item": [
+				{
+					"name": "List Comments",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/tickets/{{ticket_id}}/comments",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"tickets",
+								"{{ticket_id}}",
+								"comments"
+							]
+						},
+						"description": "Lấy danh sách comment của ticket."
+					},
+					"response": []
+				},
+				{
+					"name": "Add Comment",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"content\": \"Đã kiểm tra cấu hình VPN, đang tiến hành cấp lại certificate.\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/tickets/{{ticket_id}}/comments",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"tickets",
+								"{{ticket_id}}",
+								"comments"
+							]
+						},
+						"description": "Thêm comment mới (`content` tối đa 2000 ký tự). Không cho phép nếu ticket đã `closed`."
+					},
+					"response": []
+				}
+			]
+		}
+	]
+}

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -19,6 +20,19 @@ class Ticket extends Model
     public const PRIORITY_LOW = 'low';
     public const PRIORITY_MEDIUM = 'medium';
     public const PRIORITY_HIGH = 'high';
+
+    public const STATUSES = [
+        self::STATUS_OPEN,
+        self::STATUS_IN_PROGRESS,
+        self::STATUS_RESOLVED,
+        self::STATUS_CLOSED,
+    ];
+
+    public const PRIORITIES = [
+        self::PRIORITY_LOW,
+        self::PRIORITY_MEDIUM,
+        self::PRIORITY_HIGH,
+    ];
 
     /**
      * Allowed status transitions: current status => list of next statuses.
@@ -51,6 +65,29 @@ class Ticket extends Model
         return [
             'resolved_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @param  array{keyword?: ?string, status?: ?string, priority?: ?string, assignee_id?: int|string|null, department_id?: int|string|null}  $filters
+     */
+    public function scopeFilter(Builder $query, array $filters): Builder
+    {
+        return $query
+            ->when(! empty($filters['status']), fn (Builder $q) => $q->where('status', $filters['status']))
+            ->when(! empty($filters['priority']), fn (Builder $q) => $q->where('priority', $filters['priority']))
+            ->when(! empty($filters['assignee_id']), fn (Builder $q) => $q->where('assignee_id', (int) $filters['assignee_id']))
+            ->when(! empty($filters['department_id']), fn (Builder $q) => $q->where('department_id', (int) $filters['department_id']))
+            ->when(
+                isset($filters['keyword']) && trim((string) $filters['keyword']) !== '',
+                function (Builder $q) use ($filters): void {
+                    $keyword = '%'.addcslashes(trim((string) $filters['keyword']), '\\%_').'%';
+
+                    $q->where(function (Builder $sub) use ($keyword): void {
+                        $sub->where('title', 'like', $keyword)
+                            ->orWhere('description', 'like', $keyword);
+                    });
+                },
+            );
     }
 
     public function canTransitionTo(string $nextStatus): bool

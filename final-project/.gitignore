@@ -1,8 +1,8 @@
 *.log
 .DS_Store
 .env
-.env.backup
-.env.production
+.env.*
+!.env.example
 .phpactor.json
 .phpunit.result.cache
 /.codex
@@ -19,6 +19,10 @@
 /public/hot
 /public/storage
 /storage/*.key
+*.key
+*.pem
+*.p12
+*.pfx
 /storage/pail
 /vendor
 _ide_helper.php
